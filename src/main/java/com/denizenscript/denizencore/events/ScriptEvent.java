@@ -1322,6 +1322,24 @@ public abstract class ScriptEvent implements ContextSource, Cloneable {
         return matcher.doesMatch(lowerSwitchValue(value));
     }
 
+    private record FlaggedCheck(String flag, boolean negated) {
+    }
+
+    private static final int MAX_CACHED_FLAGGED_SWITCHES = 4096;
+
+    private static final ConcurrentHashMap<String, FlaggedCheck[]> flaggedSwitchCache = new ConcurrentHashMap<>();
+
+    private static FlaggedCheck[] parseFlaggedSwitch(String flagged) {
+        List<String> flags = CoreUtilities.split(flagged, '|');
+        FlaggedCheck[] checks = new FlaggedCheck[flags.size()];
+        for (int i = 0; i < checks.length; i++) {
+            String flag = flags.get(i);
+            boolean negated = flag.startsWith("!");
+            checks[i] = new FlaggedCheck(negated ? flag.substring(1) : flag, negated);
+        }
+        return checks;
+    }
+
     public static boolean coreFlaggedCheck(String flagged, AbstractFlagTracker tracker) {
         if (flagged == null) {
             return true;
@@ -1329,13 +1347,15 @@ public abstract class ScriptEvent implements ContextSource, Cloneable {
         if (tracker == null) {
             return false;
         }
-        for (String flag : CoreUtilities.split(flagged, '|')) {
-            if (flag.startsWith("!")) {
-                if (tracker.hasFlag(flag.substring(1))) {
-                    return false;
-                }
+        FlaggedCheck[] checks = flaggedSwitchCache.get(flagged);
+        if (checks == null) {
+            checks = parseFlaggedSwitch(flagged);
+            if (flaggedSwitchCache.size() < MAX_CACHED_FLAGGED_SWITCHES) {
+                flaggedSwitchCache.put(flagged, checks);
             }
-            else if (!tracker.hasFlag(flag)) {
+        }
+        for (FlaggedCheck check : checks) {
+            if (tracker.hasFlag(check.flag) == check.negated) {
                 return false;
             }
         }

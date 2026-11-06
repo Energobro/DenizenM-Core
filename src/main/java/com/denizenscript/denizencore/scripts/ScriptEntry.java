@@ -160,6 +160,45 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
 
         public boolean asyncCopyPinned = false;
 
+        private static final int MAX_EXTRA_SPARE_ASYNC_COPIES = 16;
+
+        private ScriptEntryInternal[] extraSpareAsyncCopies = null;
+
+        private volatile int extraSpareAsyncCopyCount = 0;
+
+        public ScriptEntryInternal takeSpareAsyncCopy() {
+            ScriptEntryInternal copy = spareAsyncCopy == null ? null : SPARE_ASYNC_COPY.getAndSet(this, null);
+            if (copy != null || extraSpareAsyncCopyCount == 0) {
+                return copy;
+            }
+            synchronized (this) {
+                if (extraSpareAsyncCopyCount == 0) {
+                    return null;
+                }
+                int last = extraSpareAsyncCopyCount - 1;
+                copy = extraSpareAsyncCopies[last];
+                extraSpareAsyncCopies[last] = null;
+                extraSpareAsyncCopyCount = last;
+                return copy;
+            }
+        }
+
+        public void offerSpareAsyncCopy(ScriptEntryInternal copy) {
+            if (spareAsyncCopy == null && SPARE_ASYNC_COPY.compareAndSet(this, null, copy)) {
+                return;
+            }
+            synchronized (this) {
+                if (extraSpareAsyncCopyCount == MAX_EXTRA_SPARE_ASYNC_COPIES) {
+                    return;
+                }
+                if (extraSpareAsyncCopies == null) {
+                    extraSpareAsyncCopies = new ScriptEntryInternal[MAX_EXTRA_SPARE_ASYNC_COPIES];
+                }
+                extraSpareAsyncCopies[extraSpareAsyncCopyCount] = copy;
+                extraSpareAsyncCopyCount++;
+            }
+        }
+
         public static final AtomicReferenceFieldUpdater<ScriptEntryInternal, ScriptEntryInternal> SPARE_ASYNC_COPY = AtomicReferenceFieldUpdater.newUpdater(ScriptEntryInternal.class, ScriptEntryInternal.class, "spareAsyncCopy");
 
         public void copyLineFieldsFrom(ScriptEntryInternal from) {
@@ -345,7 +384,7 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
             return;
         }
         ScriptEntryInternal source = sharedInternal();
-        ScriptEntryInternal copy = source.spareAsyncCopy == null ? null : ScriptEntryInternal.SPARE_ASYNC_COPY.getAndSet(source, null);
+        ScriptEntryInternal copy = source.takeSpareAsyncCopy();
         if (copy == null) {
             copy = internal.duplicateForAsync();
             copy.argumentIterator = new ArgumentIterator(this);
@@ -1232,7 +1271,11 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
 
     private boolean computeShouldDebug() {
         boolean result = internal.script == null || internal.script.getContainer() == null || internal.script.getContainer().shouldDebug();
-        internal.shouldDebugState = result ? (byte) 1 : (byte) 2;
+        byte state = result ? (byte) 1 : (byte) 2;
+        internal.shouldDebugState = state;
+        if (internal.asyncSourceInternal != null) {
+            internal.asyncSourceInternal.shouldDebugState = state;
+        }
         return result;
     }
 

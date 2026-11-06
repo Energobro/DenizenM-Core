@@ -10,6 +10,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -71,6 +72,7 @@ public class ReflectionHelper {
         public Class<?> clazz;
         public volatile Field[] allFields;
         public Map<String, Field> fieldCache = new ConcurrentHashMap<>();
+        private final Set<String> missingFields = ConcurrentHashMap.newKeySet();
 
         public FieldCache(Class<?> clazz) {
             this.clazz = clazz;
@@ -162,7 +164,14 @@ public class ReflectionHelper {
         }
 
         public Field getNoCheck(String name) {
-            return fieldCache.computeIfAbsent(name, fieldName -> {
+            Field cached = fieldCache.get(name);
+            if (cached != null) {
+                return cached;
+            }
+            if (missingFields.contains(name)) {
+                return null;
+            }
+            cached = fieldCache.computeIfAbsent(name, fieldName -> {
                 try {
                     Field found = clazz.getDeclaredField(fieldName);
                     found.setAccessible(true);
@@ -172,6 +181,10 @@ public class ReflectionHelper {
                     return null;
                 }
             });
+            if (cached == null) {
+                missingFields.add(name);
+            }
+            return cached;
         }
     }
 

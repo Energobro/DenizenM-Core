@@ -271,7 +271,7 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
 
     public void leaseAsyncCopy(ScriptEntry.ScriptEntryInternal copy) {
         if (asyncCopies == null) {
-            asyncCopies = new ArrayList<>();
+            asyncCopies = new ArrayList<>(64);
         }
         asyncCopies.add(copy);
     }
@@ -285,7 +285,7 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
         for (ScriptEntry.ScriptEntryInternal copy : copies) {
             if (!copy.asyncCopyPinned && copy.asyncSourceInternal != null) {
                 copy.asyncOwner = null;
-                copy.asyncSourceInternal.spareAsyncCopy = copy;
+                copy.asyncSourceInternal.offerSpareAsyncCopy(copy);
             }
         }
     }

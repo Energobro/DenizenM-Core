@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 
 public class JavaReflectedObjectTag implements ObjectTag {
@@ -93,15 +94,28 @@ public class JavaReflectedObjectTag implements ObjectTag {
     public UUID id;
     public long lastIdentified;
 
+    private static final class NullObjectException extends NullPointerException {
+
+        @Override
+        public synchronized Throwable fillInStackTrace() {
+            return this;
+        }
+    }
+
+    private static UUID randomId() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        return new UUID((random.nextLong() & 0xFFFFFFFFFFFF0FFFL) | 0x4000L, (random.nextLong() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L);
+    }
+
     public JavaReflectedObjectTag(Object object) {
         if (object == null) {
-            throw new NullPointerException();
+            throw new NullObjectException();
         }
         if (object.getClass().isAnnotationPresent(ReflectionRefuse.class)) {
             throw new RuntimeException("Cannot reflect into object of class " + object.getClass().getName() + " as it has a reflection refusal marked.");
         }
         this.object = object;
-        id = UUID.randomUUID();
+        id = randomId();
     }
 
     public void persist() {

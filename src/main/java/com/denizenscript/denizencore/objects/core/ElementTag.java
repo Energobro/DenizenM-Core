@@ -417,6 +417,30 @@ public class ElementTag implements ObjectTag {
         return fixedResult(unscaled, scale);
     }
 
+    private static ElementTag fixedRound(ElementTag value, int places, RoundingMode mode) {
+        if (!value.resolveFixed() || value.fixedUnscaled == Long.MIN_VALUE) {
+            return null;
+        }
+        long unscaled = value.fixedUnscaled;
+        int scale = value.fixedScale;
+        if (scale > places) {
+            long power = TEN_POWERS[scale - places];
+            long remainder = unscaled % power;
+            unscaled /= power;
+            scale = places;
+            boolean awayFromZero = switch (mode) {
+                case HALF_UP -> Math.abs(remainder) * 2 >= power;
+                case CEILING -> remainder > 0;
+                case FLOOR -> remainder < 0;
+                default -> throw new IllegalArgumentException(mode.name());
+            };
+            if (awayFromZero) {
+                unscaled += remainder > 0 ? 1 : -1;
+            }
+        }
+        return unscaled == 0 ? decimalOf(0) : fixedResult(unscaled, scale);
+    }
+
     public static ElementTag fixedSum(ElementTag first, ElementTag second, boolean subtract) {
         return first.resolveFixed() && second.resolveFixed() ? fixedAddSub(first, second, subtract) : null;
     }
@@ -2527,6 +2551,10 @@ public class ElementTag implements ObjectTag {
             if (asLong != null) {
                 return decimalOf(asLong);
             }
+            ElementTag fastResult = fixedRound(ele, 0, RoundingMode.CEILING);
+            if (fastResult != null) {
+                return fastResult;
+            }
             return new ElementTag(ele.asBigDecimal().setScale(0, RoundingMode.CEILING));
         });
 
@@ -2546,6 +2574,10 @@ public class ElementTag implements ObjectTag {
             if (asLong != null) {
                 return decimalOf(asLong);
             }
+            ElementTag fastResult = fixedRound(ele, 0, RoundingMode.FLOOR);
+            if (fastResult != null) {
+                return fastResult;
+            }
             return new ElementTag(ele.asBigDecimal().setScale(0, RoundingMode.FLOOR));
         });
 
@@ -2561,6 +2593,13 @@ public class ElementTag implements ObjectTag {
             if (!object.isDouble() || !to.isDouble()) {
                 attribute.echoError("Element '" + object + "' or '" + to + "' is not a valid decimal number!");
                 return null;
+            }
+            Long places = to.asPlainLong();
+            if (places != null && places >= 0 && places <= 9) {
+                ElementTag fastResult = fixedRound(object, places.intValue(), RoundingMode.HALF_UP);
+                if (fastResult != null) {
+                    return fastResult;
+                }
             }
             // BigDecimal is really strange with scale values.
             BigDecimal tenVal = BigDecimal.valueOf((int) Math.pow(10, to.asInt()));
@@ -2636,6 +2675,10 @@ public class ElementTag implements ObjectTag {
             Long asLong = ele.asPlainLong();
             if (asLong != null) {
                 return decimalOf(asLong);
+            }
+            ElementTag fastResult = fixedRound(ele, 0, RoundingMode.HALF_UP);
+            if (fastResult != null) {
+                return fastResult;
             }
             return new ElementTag(ele.asBigDecimal().setScale(0, RoundingMode.HALF_UP));
         });
