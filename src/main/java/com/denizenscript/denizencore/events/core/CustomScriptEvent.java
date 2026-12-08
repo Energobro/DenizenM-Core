@@ -22,6 +22,8 @@ public class CustomScriptEvent extends ScriptEvent {
     //
     // @Group Core
     //
+    // @Cancellable true
+    //
     // @Triggers when called by a script using <@link command customevent>.
     //
     // @Context

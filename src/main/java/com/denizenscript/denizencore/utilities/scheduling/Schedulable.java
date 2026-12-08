@@ -3,7 +3,7 @@ package com.denizenscript.denizencore.utilities.scheduling;
 public abstract class Schedulable {
 
     public Runnable run;
-    public boolean cancelled;
+    public volatile boolean cancelled;
     public float secondsLeft;
 
     public void cancel() {

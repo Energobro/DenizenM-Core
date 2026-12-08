@@ -31,7 +31,7 @@ public enum DataActionType {
     //
     // Special cases:
     // In some commands, specifying no action or input value will automatically set the key's value to 'true'.
-    // Setting a '<key>:<value>' without an action will set the key to the exact value. Be careful to not input a list like this, use 'split to new' instead.
+    // Setting a '<key>:<value>' without an action will set the key to the exact value.
     //
     // Note that the <key> input may take an index input as well, for example "mykey[3]:value".
     // This also works with most actions.

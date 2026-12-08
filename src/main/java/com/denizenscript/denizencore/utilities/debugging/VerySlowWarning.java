@@ -19,7 +19,10 @@ public class VerySlowWarning extends SlowWarning {
         if (lastShown == DenizenCore.reloads && !CoreConfiguration.futureWarningsEnabled) {
             return false;
         }
+        if (!super.testShouldWarn()) {
+            return false;
+        }
         lastShown = DenizenCore.reloads;
-        return super.testShouldWarn();
+        return true;
     }
 }

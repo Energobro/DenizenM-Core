@@ -60,6 +60,9 @@ public abstract class BracedCommand extends AbstractCommand {
             return null;
         }
         BracedData bd = bracedSet.get(0);
+        if (bd == null || bd.value == null) {
+            return null;
+        }
         ArrayList<ScriptEntry> toReturn = new ArrayList<>(bd.value.size());
         for (ScriptEntry sEntry : bd.value) {
             toReturn.add(sEntry.cloneWithDataFrom(copyFrom));
@@ -104,12 +107,17 @@ public abstract class BracedCommand extends AbstractCommand {
                     BracedData newbd = new BracedData();
                     newbd.entry = scriptEntry;
                     newbd.key = bd.key;
-                    newbd.value = new ArrayList<>(bd.value.size());
-                    for (ScriptEntry sEntry : bd.value) {
-                        ScriptEntry newEntry = sEntry.clone();
-                        newEntry.entryData.transferDataFrom(scriptEntry.entryData);
-                        newEntry.entryData.scriptEntry = newEntry;
-                        newbd.value.add(newEntry);
+                    if (bd.value == null) {
+                        newbd.value = new ArrayList<>(0);
+                    }
+                    else {
+                        newbd.value = new ArrayList<>(bd.value.size());
+                        for (ScriptEntry sEntry : bd.value) {
+                            ScriptEntry newEntry = sEntry.clone();
+                            newEntry.entryData.transferDataFrom(scriptEntry.entryData);
+                            newEntry.entryData.scriptEntry = newEntry;
+                            newbd.value.add(newEntry);
+                        }
                     }
                     if (CoreConfiguration.debugVerbose) {
                         Debug.echoDebug(scriptEntry, "Wrangling braced command args: " + bd.key);

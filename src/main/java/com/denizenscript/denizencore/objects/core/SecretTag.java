@@ -19,7 +19,7 @@ import java.io.File;
 public class SecretTag implements ObjectTag {
 
     @ReflectionRefuse
-    public static YamlConfiguration secretsFile;
+    public static volatile YamlConfiguration secretsFile;
 
     public static void load() {
         File path = new File(DenizenCore.implementation.getDataFolder(), "secrets.secret");
@@ -119,10 +119,11 @@ public class SecretTag implements ObjectTag {
 
     @ReflectionRefuse
     public String getValue() {
-        if (secretsFile == null) {
+        YamlConfiguration file = secretsFile;
+        if (file == null) {
             return null;
         }
-        return secretsFile.getString(key);
+        return file.getString(key);
     }
 
     @Override

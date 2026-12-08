@@ -114,7 +114,7 @@ public class DefinitionStore {
             return;
         }
         if (slot >= filled.length || slot >= slots.length) {
-            grow();
+            grow(slot);
         }
         slots[slot] = value;
         filled[slot] = true;
@@ -142,7 +142,7 @@ public class DefinitionStore {
         }
         ObjectTag value = map.getObject(key);
         if (slot >= filled.length || slot >= slots.length) {
-            grow();
+            grow(slot);
         }
         slots[slot] = value;
         filled[slot] = true;
@@ -164,14 +164,14 @@ public class DefinitionStore {
             bind(forTable);
         }
         if (slot >= filled.length) {
-            grow();
+            grow(slot);
         }
         slots[slot] = value;
         filled[slot] = true;
     }
 
-    private void grow() {
-        int size = Math.max(table.size(), filled.length + 1);
+    private void grow(int slot) {
+        int size = Math.max(Math.max(table.size(), slot + 1), filled.length + 1);
         slots = Arrays.copyOf(slots, size);
         filled = Arrays.copyOf(filled, size);
     }

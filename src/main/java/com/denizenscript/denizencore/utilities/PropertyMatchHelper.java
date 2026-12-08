@@ -8,6 +8,7 @@ import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizencore.utilities.debugging.DebugInternals;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
@@ -62,8 +63,10 @@ public class PropertyMatchHelper<T extends ObjectTag> {
             matchHelper.comparisons.add(new PropertyMatchHelper.PropertyComparison(realProp.getPropertyString(), getter));
         }
         if (matchHelperCache.size() > MAX_MATCH_HELPER_CACHE) {
-            String firstMost = matchHelperCache.keySet().iterator().next();
-            matchHelperCache.remove(firstMost);
+            Iterator<String> iter = matchHelperCache.keySet().iterator();
+            if (iter.hasNext()) {
+                matchHelperCache.remove(iter.next());
+            }
         }
         if (CoreConfiguration.debugVerbose) {
             Debug.verboseLog("[PropertyMatchHelper] stored final result as " + matchHelper);

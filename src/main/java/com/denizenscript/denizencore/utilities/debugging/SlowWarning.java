@@ -7,6 +7,8 @@ public class SlowWarning extends Warning {
 
     public long lastWarning;
 
+    public boolean hasWarned;
+
     public SlowWarning(String id, String message) {
         super(id, message);
     }
@@ -14,9 +16,10 @@ public class SlowWarning extends Warning {
     @Override
     public boolean testShouldWarn() {
         long cTime = CoreUtilities.monotonicMillis();
-        if (lastWarning + CoreConfiguration.deprecationWarningRate > cTime) {
+        if (hasWarned && cTime - lastWarning < CoreConfiguration.deprecationWarningRate) {
             return false;
         }
+        hasWarned = true;
         lastWarning = cTime;
         return true;
     }

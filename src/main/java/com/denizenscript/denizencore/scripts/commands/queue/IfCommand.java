@@ -307,7 +307,7 @@ public class IfCommand extends BracedCommand {
                     }
                     List<String> key = braceSet.args;
                     if (key.isEmpty() || !CoreUtilities.equalsIgnoreCase(key.get(0), "else")) {
-                        Debug.echoError("If command has argument '" + key.get(0) + "' which is unknown.");
+                        Debug.echoError("If command has argument '" + (key.isEmpty() ? "" : key.get(0)) + "' which is unknown.");
                         continue;
                     }
                     if (key.size() > 1) {
@@ -327,7 +327,9 @@ public class IfCommand extends BracedCommand {
                         if (elseCondition == null) {
                             elseCondition = ArgComparer.compile(key.subList(2, key.size()));
                         }
-                        if (!elseCondition.evaluate(braceSet.entry)) {
+                        ScriptEntry evalEntry = braceSet.entry != null ? braceSet.entry : scriptEntry;
+                        evalEntry.debugThisLine = scriptEntry.debugThisLine;
+                        if (!elseCondition.evaluate(evalEntry)) {
                             continue;
                         }
                         if (scriptEntry.debugThisLine) {

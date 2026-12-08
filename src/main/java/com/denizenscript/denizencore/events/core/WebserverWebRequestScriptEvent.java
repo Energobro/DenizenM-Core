@@ -50,15 +50,15 @@ public class WebserverWebRequestScriptEvent extends ScriptEvent {
     // <context.headers> returns a MapTag of all input headers, where the key is the header name and the value is a ListTag of header values for that name.
     // <context.body> returns the text content of the body that was sent, if any. Particularly for POST requests.
     // <context.body_binary> returns the raw binary content body that was sent, if any. Particularly for POST requests.
-    // <context.has_response> returns true if a response body determination (raw_text_content, file, or cached_file) was applied, or false if not.
+    // <context.has_response> returns true if a response body determination (raw_text_content, raw_binary_content, file, cached_file, parsed_file, or cached_parsed_file) was applied, or false if not.
     //
     // @Determine
     // "CODE:<Element(Number)>" to set a standard web response code, such as 'code:200' for 'OK', or 'code:404' for 'File Not Found'
-    // "HEADERS": + MapTag to set a map of headers, where map keys are the header name and map values are the text of the value, for example headers:[Content-Type=text/html] ... note that header are sometimes case-sensitive.
+    // "HEADERS:<MapTag>" to set a map of headers, where map keys are the header name and map values are the text of the value, for example headers:[Content-Type=text/html] ... note that headers are sometimes case-sensitive.
     // "RAW_TEXT_CONTENT:<ElementTag>" to set a raw text content body in response. You may determine only one response - raw text, raw binary, a file, or a cached file. You cannot use multiple.
     // "RAW_BINARY_CONTENT:<BinaryTag>" to set a raw binary content body in response.
     // "FILE:<ElementTag>" to set a path to a file to send in response. File path must be within the web-root path configured in Denizen/config.yml. Files will be read async.
-    // "CACHED_FILE:<ElementTag>" to set a path to a file to send in response. The content of the file will be cached in RAM until the server restarts. This is useful for files that definitely won't change. First file read will be sync, all others are instant.
+    // "CACHED_FILE:<ElementTag>" to set a path to a file to send in response. The content of the file will be cached in RAM until scripts are reloaded or the server restarts. This is useful for files that definitely won't change. First file read will be sync, all others are instant.
     // "PARSED_FILE:<ElementTag>" - like "FILE:", but this file will be parsed for tags using syntax like "<{util.pi}>" to separate tags from HTML entries.
     // "CACHED_PARSED_FILE:<ElementTag>" - like "PARSED_FILE" and "CACHED_FILE" combined. Note that the file will be cached, but the results of tags will be handled at runtime still.
     //
@@ -208,10 +208,18 @@ public class WebserverWebRequestScriptEvent extends ScriptEvent {
     }
 
     public static byte[] readFileContent(File f) throws IOException {
-        FileInputStream input = new FileInputStream(f);
-        byte[] result = input.readAllBytes();
-        input.close();
-        return result;
+        try (FileInputStream input = new FileInputStream(f)) {
+            return input.readAllBytes();
+        }
+    }
+
+    private static String decodeQueryPart(String raw) {
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        }
+        catch (IllegalArgumentException ex) {
+            return raw;
+        }
     }
 
     public boolean handleFileDetermination(boolean cache, boolean parse, String determination, TagContext context) {
@@ -242,7 +250,7 @@ public class WebserverWebRequestScriptEvent extends ScriptEvent {
             return true;
         }
         try {
-            if (!file.getCanonicalPath().startsWith(root.getCanonicalPath())) {
+            if (!file.getCanonicalFile().toPath().startsWith(root.getCanonicalFile().toPath())) {
                 Debug.echoError("File path '" + determination + "' is not within the web root.");
                 return true;
             }
@@ -288,14 +296,19 @@ public class WebserverWebRequestScriptEvent extends ScriptEvent {
                 String query = exchange.getRequestURI().getRawQuery();
                 if (query != null) {
                     for (String pair : CoreUtilities.split(query, '&')) {
+                        if (pair.isEmpty()) {
+                            continue;
+                        }
                         List<String> parts = CoreUtilities.split(pair, '=', 2);
-                        output.putObject(URLDecoder.decode(parts.get(0), StandardCharsets.UTF_8), new ElementTag(URLDecoder.decode(parts.get(1), StandardCharsets.UTF_8), true));
+                        String key = decodeQueryPart(parts.get(0));
+                        String val = parts.size() > 1 ? decodeQueryPart(parts.get(1)) : "";
+                        output.putObject(key, new ElementTag(val, true));
                     }
                 }
                 yield output;
             }
             case "raw_query" -> exchange.getRequestURI().getRawQuery() == null ? null : new ElementTag(exchange.getRequestURI().getRawQuery(), true);
-            case "raw_user_info" -> exchange.getRequestURI().getRawUserInfo() == null ? null : new ElementTag(exchange.getRequestURI().getRawUserInfo(), null);
+            case "raw_user_info" -> exchange.getRequestURI().getRawUserInfo() == null ? null : new ElementTag(exchange.getRequestURI().getRawUserInfo(), true);
             case "headers" -> {
                 MapTag output = new MapTag();
                 for (Map.Entry<String, List<String>> header : exchange.getRequestHeaders().entrySet()) {
@@ -304,8 +317,14 @@ public class WebserverWebRequestScriptEvent extends ScriptEvent {
                 yield output;
             }
             case "has_response" -> new ElementTag(response.hasResponse);
-            case "body" -> new ElementTag(new String(getBody(), StandardCharsets.UTF_8));
-            case "body_binary" -> new BinaryTag(getBody());
+            case "body" -> {
+                byte[] bodyBytes = getBody();
+                yield bodyBytes == null ? null : new ElementTag(new String(bodyBytes, StandardCharsets.UTF_8));
+            }
+            case "body_binary" -> {
+                byte[] bodyBytes = getBody();
+                yield bodyBytes == null ? null : new BinaryTag(bodyBytes);
+            }
             default -> super.getContext(name);
         };
     }
@@ -330,16 +349,25 @@ public class WebserverWebRequestScriptEvent extends ScriptEvent {
                 else {
                     body = new byte[0];
                 }
-                exchange.sendResponseHeaders(response.code, body.length);
-                OutputStream os = exchange.getResponseBody();
-                os.write(body);
-                os.close();
-                exchange.close();
+                boolean noBody = response.code == 204 || response.code == 304 || (response.code >= 100 && response.code < 200)
+                        || "HEAD".equalsIgnoreCase(exchange.getRequestMethod());
+                if (noBody || body.length == 0) {
+                    exchange.sendResponseHeaders(response.code, -1);
+                }
+                else {
+                    exchange.sendResponseHeaders(response.code, body.length);
+                    try (OutputStream os = exchange.getResponseBody()) {
+                        os.write(body);
+                    }
+                }
             }
             catch (Throwable ex) {
                 if (!server.ignoreErrors || !(ex instanceof IOException)) {
                     Debug.echoError(ex);
                 }
+            }
+            finally {
+                exchange.close();
             }
         });
     }

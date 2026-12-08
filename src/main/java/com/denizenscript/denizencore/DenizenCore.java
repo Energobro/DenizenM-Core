@@ -359,8 +359,20 @@ public class DenizenCore {
             }
         }
         catch (InterruptedException ex) {
+            if (claimed.compareAndSet(false, true)) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("Interrupted while waiting for the main thread.", ex);
+            }
+            boolean finished = false;
+            while (!finished) {
+                try {
+                    latch.await();
+                    finished = true;
+                }
+                catch (InterruptedException ignored) {
+                }
+            }
             Thread.currentThread().interrupt();
-            throw new RuntimeException("Interrupted while waiting for the main thread.", ex);
         }
         if (error[0] != null) {
             if (error[0] instanceof RuntimeException runtimeEx) {

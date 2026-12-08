@@ -14,11 +14,28 @@ public class ScriptBuilder {
 
     public static final char LINE_PREFIX_CHAR = '^'; // This would be an invisible special character... if SnakeYAML allowed them!
 
-    public static String stripLinePrefix(String rawLine) {
-        if (!rawLine.startsWith(String.valueOf(LINE_PREFIX_CHAR))) {
-            return rawLine;
+    private static int findLinePrefixEnd(String rawLine) {
+        if (rawLine.isEmpty() || rawLine.charAt(0) != LINE_PREFIX_CHAR) {
+            return -1;
         }
         int infoEnd = rawLine.indexOf(LINE_PREFIX_CHAR, 1);
+        if (infoEnd <= 1 || infoEnd + 1 >= rawLine.length() || rawLine.charAt(infoEnd + 1) != ' ') {
+            return -1;
+        }
+        for (int i = 1; i < infoEnd; i++) {
+            char c = rawLine.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+        }
+        return infoEnd;
+    }
+
+    public static String stripLinePrefix(String rawLine) {
+        int infoEnd = findLinePrefixEnd(rawLine);
+        if (infoEnd == -1) {
+            return rawLine;
+        }
         return rawLine.substring(infoEnd + 2); // Skip the symbol and the space after.
     }
 
@@ -54,8 +71,8 @@ public class ScriptBuilder {
                 inside = null;
             }
             int lineNum = 1;
-            if (entry.startsWith(String.valueOf(LINE_PREFIX_CHAR))) {
-                int infoEnd = entry.indexOf(LINE_PREFIX_CHAR, 1);
+            int infoEnd = findLinePrefixEnd(entry);
+            if (infoEnd != -1) {
                 String lineNumStr = entry.substring(1, infoEnd);
                 entry = entry.substring(infoEnd + 2); // Skip the symbol and the space after.
                 lineNum = Integer.parseInt(lineNumStr);

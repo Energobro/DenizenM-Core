@@ -287,8 +287,14 @@ public class QuaternionTag implements ObjectTag {
         // The inverse is the same amount of rotation, in the opposite direction.
         // -->
         tagProcessor.registerStaticTag(QuaternionTag.class, "inverse", (attribute, object) -> {
-            double len_sq = object.lengthSquared();
-            return new QuaternionTag(-object.x * len_sq, -object.y * len_sq, -object.z * len_sq, object.w * len_sq);
+            double max = Math.max(Math.max(Math.abs(object.x), Math.abs(object.y)), Math.max(Math.abs(object.z), Math.abs(object.w)));
+            if (max == 0 || !Double.isFinite(max)) {
+                return new QuaternionTag(0, 0, 0, 0);
+            }
+            double sx = object.x / max, sy = object.y / max, sz = object.z / max, sw = object.w / max;
+            double sLenSq = sx * sx + sy * sy + sz * sz + sw * sw;
+            double inv = (1.0 / sLenSq) / max;
+            return new QuaternionTag(-sx * inv, -sy * inv, -sz * inv, sw * inv);
         });
 
         // <--[tag]
@@ -340,7 +346,11 @@ public class QuaternionTag implements ObjectTag {
         // Returns a copy of the given vector, transformed by this quaternion.
         // -->
         tagProcessor.registerStaticTag(VectorObject.class, ObjectTag.class, "transform", (attribute, object, param) -> {
-            return object.transform(DenizenCore.implementation.vectorize(param, attribute.context));
+            VectorObject vec = DenizenCore.implementation.vectorize(param, attribute.context);
+            if (vec == null) {
+                return null;
+            }
+            return object.transform(vec);
         });
 
         // <--[tag]
@@ -401,16 +411,17 @@ public class QuaternionTag implements ObjectTag {
     }
 
     public VectorObject representedAxis() {
-        double sign = Math.signum(w);
+        double sign = w < 0 ? -1 : 1;
         double x = this.x * sign,
                 y = this.y * sign,
                 z = this.z * sign;
-        double len = Math.sqrt(x * x + y * y + z * z);
-        if (len == 0) {
-            len = 1;
+        double max = Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z)));
+        if (max == 0 || !Double.isFinite(max)) {
+            return DenizenCore.implementation.getVector(0, 0, 0);
         }
-        len = 1 / len;
-        return DenizenCore.implementation.getVector(x * len, y * len, z * len);
+        double sx = x / max, sy = y / max, sz = z / max;
+        double invLen = 1.0 / Math.sqrt(sx * sx + sy * sy + sz * sz);
+        return DenizenCore.implementation.getVector(sx * invLen, sy * invLen, sz * invLen);
     }
 
     public double representedAngle() {
@@ -427,13 +438,7 @@ public class QuaternionTag implements ObjectTag {
         if (x == 0 && y == 0) {
             return 0;
         }
-        if (x != 0) {
-            return Math.atan2(y, x);
-        }
-        if (y > 0) {
-            return 0;
-        }
-        return Math.PI;
+        return Math.atan2(y, x);
     }
 
     public VectorObject transform(VectorObject v) {
@@ -488,8 +493,13 @@ public class QuaternionTag implements ObjectTag {
     }
 
     public QuaternionTag normalized() {
-        double len = 1.0 / length();
-        return new QuaternionTag(x * len, y * len, z * len, w * len);
+        double max = Math.max(Math.max(Math.abs(x), Math.abs(y)), Math.max(Math.abs(z), Math.abs(w)));
+        if (max == 0 || !Double.isFinite(max)) {
+            return new QuaternionTag(0, 0, 0, 0);
+        }
+        double sx = x / max, sy = y / max, sz = z / max, sw = w / max;
+        double inv = 1.0 / Math.sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
+        return new QuaternionTag(sx * inv, sy * inv, sz * inv, sw * inv);
     }
 
     public static ObjectTagProcessor<QuaternionTag> tagProcessor = new ObjectTagProcessor<>();

@@ -88,11 +88,11 @@ public record ScriptFormattingContext(Map<String, ParseableTag> formats, Parseab
     }
 
     public boolean hasFormat(String formatType) {
-        return singleFormat != null || formats.containsKey(formatType);
+        return singleFormat != null || (formats != null && formats.containsKey(formatType));
     }
 
     public String formatOrNull(String formatType, String rawText, ScriptEntry entry) {
-        ParseableTag formatTag = singleFormat == null ? formats.get(formatType) : singleFormat;
+        ParseableTag formatTag = singleFormat != null ? singleFormat : (formats != null ? formats.get(formatType) : null);
         return formatTag != null ? FormatScriptContainer.formatText(formatTag, rawText, entry.getContext(), entry.getScript()) : null;
     }
 

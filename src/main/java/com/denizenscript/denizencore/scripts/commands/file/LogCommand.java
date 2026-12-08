@@ -11,7 +11,6 @@ import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
 
 import java.io.File;
 import java.io.FileWriter;
-import java.net.URLDecoder;
 
 public class LogCommand extends AbstractCommand implements Holdable {
 
@@ -90,7 +89,7 @@ public class LogCommand extends AbstractCommand implements Holdable {
             scriptEntry.setFinished(true);
             return;
         }
-        String directory = URLDecoder.decode(System.getProperty("user.dir"));
+        String directory = System.getProperty("user.dir");
         File file = new File(directory, fileName);
         if (!DenizenCore.implementation.canWriteToFile(file)) {
             Debug.echoError("Cannot write to that file path due to security settings in Denizen/config.yml.");

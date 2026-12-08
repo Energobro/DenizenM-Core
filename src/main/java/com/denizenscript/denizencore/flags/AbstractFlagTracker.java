@@ -163,7 +163,12 @@ public abstract class AbstractFlagTracker {
         // Does not function on all flaggable objects, particularly those that just store their flags into other objects.
         // -->
         processor.registerMechanism("clean_flags", false, (object, mechanism) -> {
-            object.getFlagTracker().doTotalClean();
+            AbstractFlagTracker tracker = object.getFlagTracker();
+            if (tracker == null) {
+                mechanism.echoError("Cannot clean flags for '" + object + "': " + object.getReasonNotFlaggable());
+                return;
+            }
+            tracker.doTotalClean();
         });
     }
 

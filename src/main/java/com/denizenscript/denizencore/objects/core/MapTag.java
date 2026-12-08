@@ -651,7 +651,15 @@ public class MapTag implements ObjectTag {
             }
             String param = attribute.getParam();
             if (param.indexOf('|') >= 0) {
-                return new ListTag(attribute.paramAsType(ListTag.class), object::getObject);
+                ListTag keys = attribute.paramAsType(ListTag.class);
+                ListTag result = new ListTag(keys.size());
+                for (String k : keys) {
+                    ObjectTag val = object.getObject(k);
+                    if (val != null) {
+                        result.addObject(val);
+                    }
+                }
+                return result;
             }
             StringHolder key = new StringHolder(param);
             if (cachedKey == null) {
@@ -689,7 +697,15 @@ public class MapTag implements ObjectTag {
             }
             String param = attribute.getParam();
             if (param.indexOf('|') >= 0) {
-                return new ListTag(attribute.paramAsType(ListTag.class), object::getDeepObject);
+                ListTag keys = attribute.paramAsType(ListTag.class);
+                ListTag result = new ListTag(keys.size());
+                for (String k : keys) {
+                    ObjectTag val = object.getDeepObject(k);
+                    if (val != null) {
+                        result.addObject(val);
+                    }
+                }
+                return result;
             }
             if (param.indexOf('.') >= 0) {
                 return object.getDeepObject(param);
@@ -1066,8 +1082,12 @@ public class MapTag implements ObjectTag {
         // - narrate <map[alpha=one;bravo=two].parse_value[to_uppercase]>
         // -->
         tagProcessor.registerTag(MapTag.class, "parse_value", (attribute, object) -> {
-           MapTag newMap = new MapTag();
-           String tag = attribute.getRawParam();
+            if (!attribute.hasParam()) {
+                attribute.echoError("Must have input to parse_value[...].");
+                return null;
+            }
+            MapTag newMap = new MapTag();
+            String tag = attribute.getRawParam();
            String defaultValue = "null";
            boolean fallback = false;
            if (tag.contains("||")) {

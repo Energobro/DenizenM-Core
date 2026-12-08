@@ -81,14 +81,22 @@ public class NaturalOrderComparator implements Comparator {
         int nza, nzb;
         char ca, cb;
         int result;
-        if (ArgumentHelper.matchesDouble(a) && ArgumentHelper.matchesDouble(b)) { // mcmonkey - improve number handling
-            try {
-                double numA = Double.parseDouble(a);
-                double numB = Double.parseDouble(b);
-                return Double.compare(numA, numB);
+        boolean aNum = ArgumentHelper.matchesDouble(a);
+        boolean bNum = ArgumentHelper.matchesDouble(b);
+        if (aNum || bNum) { // mcmonkey - improve number handling
+            if (aNum && bNum) {
+                try {
+                    double numA = Double.parseDouble(a);
+                    double numB = Double.parseDouble(b);
+                    int cmp = Double.compare(numA, numB);
+                    return cmp != 0 ? cmp : a.compareTo(b);
+                }
+                catch (NumberFormatException ex) {
+                    // Ignore
+                }
             }
-            catch (NumberFormatException ex) {
-                // Ignore
+            else {
+                return aNum ? -1 : 1;
             }
         }
         while (true) {

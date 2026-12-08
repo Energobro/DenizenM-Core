@@ -26,13 +26,19 @@ public class DataActionHelper {
     public static void parseKey(DataAction action, String key) {
         action.key = key;
         int bracketIndex = action.key.indexOf('[');
-        if (bracketIndex >= 0) {
-            String index = action.key.substring(bracketIndex + 1, action.key.lastIndexOf(']'));
+        int closeBracket = action.key.lastIndexOf(']');
+        if (bracketIndex >= 0 && closeBracket > bracketIndex) {
+            String index = action.key.substring(bracketIndex + 1, closeBracket);
             if (CoreUtilities.equalsIgnoreCase(index, "last")) {
                 action.index = Integer.MAX_VALUE;
             }
             else if (ArgumentHelper.matchesInteger(index)) {
-                action.index = Integer.parseInt(index);
+                try {
+                    action.index = Integer.parseInt(index);
+                }
+                catch (NumberFormatException ex) {
+                    return;
+                }
             }
             else {
                 return;

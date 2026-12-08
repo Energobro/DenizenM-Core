@@ -44,7 +44,18 @@ public class TickScriptEvent extends ScriptEvent {
     @Override
     public boolean matches(ScriptPath path) {
         String countString = path.switches.get("every");
-        int count = countString == null ? 1 : Integer.parseInt(countString);
+        int count = 1;
+        if (countString != null) {
+            try {
+                count = Integer.parseInt(countString);
+            }
+            catch (NumberFormatException ex) {
+                return false;
+            }
+            if (count <= 0) {
+                return false;
+            }
+        }
         if (ticks % count != 0) {
              return false;
         }

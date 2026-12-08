@@ -10,8 +10,6 @@ import com.denizenscript.denizencore.utilities.debugging.DebugInternals;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -67,32 +65,26 @@ public class JavaReflectedObjectTag implements ObjectTag {
     // main thread is doing - and the old plain HashMap was both written and iterated at once.
     public static Map<UUID, JavaReflectedObjectTag> persistedReferences = new ConcurrentHashMap<>();
 
-    public static volatile long lastCleared;
+    public static volatile long lastCleared = CoreUtilities.monotonicMillis();
 
     public static long clearRateSeconds = 60;
 
     public static void clearOldRefs() {
         long time = CoreUtilities.monotonicMillis();
-        if (lastCleared + clearRateSeconds * 500 > time) {
+        if (time - lastCleared < clearRateSeconds * 500) {
             return;
         }
         lastCleared = time;
-        // The list of what to drop is local. As a static it was shared between threads and, worse, never cleared - so it grew without bound and
-        // re-removed everything it had ever held on every pass.
-        List<UUID> toRemove = new ArrayList<>();
         for (JavaReflectedObjectTag ref : persistedReferences.values()) {
-            if (ref.lastIdentified + clearRateSeconds * 1000 < time) {
-                toRemove.add(ref.id);
+            if (time - ref.lastIdentified > clearRateSeconds * 1000) {
+                persistedReferences.remove(ref.id, ref);
             }
-        }
-        for (UUID id : toRemove) {
-            persistedReferences.remove(id);
         }
     }
 
     public Object object;
     public UUID id;
-    public long lastIdentified;
+    public volatile long lastIdentified;
 
     private static final class NullObjectException extends NullPointerException {
 
@@ -111,8 +103,9 @@ public class JavaReflectedObjectTag implements ObjectTag {
         if (object == null) {
             throw new NullObjectException();
         }
-        if (object.getClass().isAnnotationPresent(ReflectionRefuse.class)) {
-            throw new RuntimeException("Cannot reflect into object of class " + object.getClass().getName() + " as it has a reflection refusal marked.");
+        Class<?> checkClass = object instanceof Class<?> cls ? cls : object.getClass();
+        if (checkClass.isAnnotationPresent(ReflectionRefuse.class)) {
+            throw new RuntimeException("Cannot reflect into object of class " + checkClass.getName() + " as it has a reflection refusal marked.");
         }
         this.object = object;
         id = randomId();
@@ -288,9 +281,9 @@ public class JavaReflectedObjectTag implements ObjectTag {
                 return null;
             }
             ListTag fields = new ListTag();
-            Class<?> clazz = object.object.getClass();
-            while (clazz != Object.class) {
-                for (Field field : ReflectionHelper.getFields(clazz).getAllFields()) {
+            Class<?> clazz = object.object instanceof Class<?> cls ? cls : object.object.getClass();
+            while (clazz != null && clazz != Object.class) {
+                for (Field field : clazz.getDeclaredFields()) {
                     fields.add(field.getName());
                 }
                 clazz = clazz.getSuperclass();
@@ -484,7 +477,15 @@ public class JavaReflectedObjectTag implements ObjectTag {
             attribute.echoError("Cannot read field '" + field.getName() + "' in class '" + field.getDeclaringClass().getName() + "' because the field is not static.");
             return null;
         }
-        return ReflectionHelper.getFieldValue(field.getDeclaringClass(), fieldName, Modifier.isStatic(field.getModifiers()) || object instanceof Class ? null : object);
+        Object result = ReflectionHelper.getFieldValue(field.getDeclaringClass(), fieldName, Modifier.isStatic(field.getModifiers()) || object instanceof Class ? null : object);
+        if (result != null) {
+            Class<?> valClass = result instanceof Class<?> cls ? cls : result.getClass();
+            if (valClass.isAnnotationPresent(ReflectionRefuse.class)) {
+                attribute.echoError("Cannot read field '" + field.getName() + "' in class '" + field.getDeclaringClass().getName() + "' because its value type '" + valClass.getName() + "' is marked for reflection refusal.");
+                return null;
+            }
+        }
+        return result;
     }
 
     public static ObjectTagProcessor<JavaReflectedObjectTag> tagProcessor = new ObjectTagProcessor<>();

@@ -7,6 +7,7 @@ import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizencore.DenizenCore;
 
 import java.io.*;
+import java.nio.charset.CharsetDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
@@ -161,7 +162,10 @@ public class ScriptHelper {
             s = new Scanner(is);
         }
         else {
-            s = new Scanner(new InputStreamReader(is, CoreConfiguration.scriptEncoding == null ? StandardCharsets.UTF_8.newDecoder() : CoreConfiguration.scriptEncoding));
+            CharsetDecoder configured = CoreConfiguration.scriptEncoding;
+            CharsetDecoder decoder = configured == null ? StandardCharsets.UTF_8.newDecoder()
+                    : configured.charset().newDecoder().onMalformedInput(configured.malformedInputAction()).onUnmappableCharacter(configured.unmappableCharacterAction());
+            s = new Scanner(new InputStreamReader(is, decoder));
         }
         s.useDelimiter("\\A");
         return s.hasNext() ? s.next() : "";

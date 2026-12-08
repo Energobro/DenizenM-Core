@@ -132,13 +132,22 @@ public class ReflectionSetCommand extends AbstractCommand {
             Debug.echoError("Cannot ReflectionSet field '" + field + "' because it is final, and modifying private fields is disabled in the Denizen config.");
             return;
         }
+        boolean isStatic = Modifier.isStatic(field.getModifiers());
+        if (object.object instanceof Class && !isStatic) {
+            Debug.echoError("Cannot ReflectionSet non-static field '" + field.getName() + "' on a class reference.");
+            return;
+        }
         Object setVal = convertObjectTypeFor(field.getType(), value);
         if (setVal == null && value != null) {
             return;
         }
         MethodHandle handle = ReflectionHelper.getFinalSetter(field.getDeclaringClass(), field.getName());
+        if (handle == null) {
+            Debug.echoError("Cannot ReflectionSet field '" + field.getName() + "' - failed to obtain setter handle.");
+            return;
+        }
         try {
-            if (object.object instanceof Class) {
+            if (isStatic) {
                 handle.invoke(setVal);
             }
             else {

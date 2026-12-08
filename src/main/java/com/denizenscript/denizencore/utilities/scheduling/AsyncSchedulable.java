@@ -26,6 +26,12 @@ public class AsyncSchedulable extends Schedulable {
     }
 
     @Override
+    public void cancel() {
+        super.cancel();
+        schedulable.cancel();
+    }
+
+    @Override
     public boolean tick(float seconds) {
         return this.schedulable.tick(seconds);
     }

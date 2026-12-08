@@ -63,9 +63,9 @@ public class TagCodeGenerator {
             try {
                 ReplaceableTagEvent staticParseEvent = new ReplaceableTagEvent(data, toParse.content, genContext);
                 Attribute staticParseAttrib = staticParseEvent.getAttributes();
-                TagManager.isStaticParsing = true;
+                TagManager.setStaticParsing(true);
                 staticParseResult = data.tagBase.baseForm.run(staticParseAttrib);
-                TagManager.isStaticParsing = false;
+                TagManager.setStaticParsing(false);
                 if (staticParseResult == null) {
                     staticParts = 0;
                 }
@@ -73,9 +73,9 @@ public class TagCodeGenerator {
                     staticParseAttrib.fulfillOne(staticParseResult);
                     for (int i = 1; i < staticParts; i++) {
                         TagRunnable.ObjectInterface<ObjectTag, ObjectTag> runner = (TagRunnable.ObjectInterface<ObjectTag, ObjectTag>) pieces[i].data.runner;
-                        TagManager.isStaticParsing = true;
+                        TagManager.setStaticParsing(true);
                         ObjectTag newResult = runner.run(staticParseAttrib, staticParseResult);
-                        TagManager.isStaticParsing = false;
+                        TagManager.setStaticParsing(false);
                         if (newResult != null) {
                             staticParseResult = newResult;
                             staticParseAttrib.fulfillOne(staticParseResult);
@@ -110,7 +110,7 @@ public class TagCodeGenerator {
                 Debug.echoError(ex);
             }
             finally {
-                TagManager.isStaticParsing = false;
+                TagManager.setStaticParsing(false);
             }
         }
         if (applicableParts == 0 && staticParts == 0) {

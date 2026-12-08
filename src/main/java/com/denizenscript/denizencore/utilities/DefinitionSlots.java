@@ -23,8 +23,8 @@ public class DefinitionSlots {
             return existing;
         }
         int slot = count;
-        byName.put(loweredName, slot);
         count = slot + 1;
+        byName.put(loweredName, slot);
         return slot;
     }
 

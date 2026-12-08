@@ -109,14 +109,15 @@ public class QueueTag implements ObjectTag, Adjustable, FlaggableObject {
 
     @Override
     public boolean isTruthy() {
-        return !queue.isStopped;
+        return !getQueue().isStopped;
     }
 
     public class QueueFakeFlagTracker extends MapTagBasedFlagTracker {
 
         @Override
         public MapTag getRootMap(String key) {
-            return (MapTag) getQueue().getDefinitionObject(key);
+            ObjectTag obj = getQueue().getDefinitionObject(key);
+            return obj instanceof MapTag map ? map : null;
         }
 
         @Override
@@ -178,7 +179,7 @@ public class QueueTag implements ObjectTag, Adjustable, FlaggableObject {
         // @attribute <QueueTag.started_time>
         // @returns TimeTag
         // @description
-        // Returns the time this queue started as a duration.
+        // Returns the time this queue started as a TimeTag.
         // -->
         tagProcessor.registerTag(TimeTag.class, "started_time", (attribute, object) -> {
             return new TimeTag(CoreUtilities.monotonicMillisToReal(object.getQueue().startTimeMilli));

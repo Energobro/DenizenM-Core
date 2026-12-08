@@ -63,7 +63,7 @@ public class ImageTag implements Adjustable {
             string = string.substring("image@".length());
         }
         String stringLower = CoreUtilities.toLowerCase(string);
-        if (!TagManager.isStaticParsing) {
+        if (!TagManager.isStaticParsing()) {
             ImageTag imageById = ImageCommand.loadedImages.get(stringLower);
             if (imageById != null) {
                 return imageById;
@@ -75,12 +75,20 @@ public class ImageTag implements Adjustable {
                 ElementTag width = map.getElement("width");
                 ElementTag height = map.getElement("height");
                 if (width == null || height == null || !width.isInt() || !height.isInt()) {
-                    if ((context == null || context.showErrors()) && !TagManager.isStaticParsing) {
+                    if ((context == null || context.showErrors()) && !TagManager.isStaticParsing()) {
                         Debug.echoError("valueOf ImageTag returning null: must specify valid width/height.");
                     }
                     return null;
                 }
-                ImageTag image = new ImageTag(new BufferedImage(width.asInt(), height.asInt(), BufferedImage.TYPE_INT_ARGB));
+                int w = width.asInt();
+                int h = height.asInt();
+                if (w <= 0 || h <= 0) {
+                    if ((context == null || context.showErrors()) && !TagManager.isStaticParsing()) {
+                        Debug.echoError("valueOf ImageTag returning null: width and height must be positive.");
+                    }
+                    return null;
+                }
+                ImageTag image = new ImageTag(new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB));
                 ColorTag background = map.getObjectAs("background", ColorTag.class, context);
                 if (background != null) {
                     // Optimization hack, since the internal data structure is guaranteed here
@@ -89,7 +97,7 @@ public class ImageTag implements Adjustable {
                 }
                 return image;
             }
-            if ((context == null || context.showErrors()) && !TagManager.isStaticParsing) {
+            if ((context == null || context.showErrors()) && !TagManager.isStaticParsing()) {
                 Debug.echoError("valueOf ImageTag returning null: invalid binary data: " + string);
             }
             return null;
@@ -152,7 +160,13 @@ public class ImageTag implements Adjustable {
                 attribute.echoError("Invalid x/y '" + x + '/' + y + "' specified: must be valid numbers.");
                 return null;
             }
-            return ColorTag.fromARGB(object.image.getRGB(x.asInt(), y.asInt()));
+            int xVal = x.asInt();
+            int yVal = y.asInt();
+            if (xVal < 0 || yVal < 0 || xVal >= object.image.getWidth() || yVal >= object.image.getHeight()) {
+                attribute.echoError("Pixel coordinates (" + xVal + ", " + yVal + ") out of bounds for image size " + object.image.getWidth() + "x" + object.image.getHeight() + ".");
+                return null;
+            }
+            return ColorTag.fromARGB(object.image.getRGB(xVal, yVal));
         });
 
         // <--[tag]
@@ -225,7 +239,7 @@ public class ImageTag implements Adjustable {
         // "width" and "height" are the size of the image part.
         // @example
         // # Gets the top right corner of a 100x100 image.
-        // - define corner <[image].sub_image[x=50;y=0;with=50;height=50]>
+        // - define corner <[image].sub_image[x=50;y=0;width=50;height=50]>
         // -->
         tagProcessor.registerTag(ImageTag.class, MapTag.class, "sub_image", (attribute, object, param) -> {
             ElementTag x = param.getRequiredObjectAs("x", ElementTag.class, attribute);
@@ -239,7 +253,12 @@ public class ImageTag implements Adjustable {
                 attribute.echoError("Invalid x/y/width/height '" + x + '/' + y + '/' + width  + '/' + height + "' specified: must be valid numbers.");
                 return null;
             }
-            return new ImageTag(object.image.getSubimage(x.asInt(), y.asInt(), width.asInt(), height.asInt())).duplicate();
+            int xVal = x.asInt(), yVal = y.asInt(), wVal = width.asInt(), hVal = height.asInt();
+            if (xVal < 0 || yVal < 0 || wVal <= 0 || hVal <= 0 || (long) xVal + wVal > object.image.getWidth() || (long) yVal + hVal > object.image.getHeight()) {
+                attribute.echoError("Sub-image region (" + xVal + "," + yVal + " " + wVal + "x" + hVal + ") out of bounds for image size " + object.image.getWidth() + "x" + object.image.getHeight() + ".");
+                return null;
+            }
+            return new ImageTag(object.image.getSubimage(xVal, yVal, wVal, hVal)).duplicate();
         });
 
         // <--[mechanism]
@@ -269,7 +288,15 @@ public class ImageTag implements Adjustable {
             }
             int width = widthElement != null ? widthElement.asInt() : object.image.getWidth();
             int height = heightElement != null ? heightElement.asInt() : object.image.getHeight();
-            BufferedImage rescaled = new BufferedImage(width, height, object.image.getType());
+            if (width <= 0 || height <= 0) {
+                mechanism.echoError("Invalid width/height '" + width + '/' + height + "' specified: must be positive.");
+                return;
+            }
+            int type = object.image.getType();
+            if (type == BufferedImage.TYPE_CUSTOM || type == BufferedImage.TYPE_BYTE_INDEXED || type == BufferedImage.TYPE_BYTE_BINARY) {
+                type = BufferedImage.TYPE_INT_ARGB;
+            }
+            BufferedImage rescaled = new BufferedImage(width, height, type);
             Graphics2D graphics = rescaled.createGraphics();
             graphics.setComposite(AlphaComposite.Src);
             graphics.drawImage(object.image, 0, 0, width, height, null);
@@ -404,13 +431,19 @@ public class ImageTag implements Adjustable {
     }
 
     public ImageTag duplicateIgnoreId() {
-        BufferedImage clone = new BufferedImage(image.getWidth(), image.getHeight(), image.getType());
+        int type = image.getType();
+        if (type == BufferedImage.TYPE_CUSTOM || type == BufferedImage.TYPE_BYTE_INDEXED || type == BufferedImage.TYPE_BYTE_BINARY) {
+            type = BufferedImage.TYPE_INT_ARGB;
+        }
+        BufferedImage clone = new BufferedImage(image.getWidth(), image.getHeight(), type);
         Graphics2D graphics = clone.createGraphics();
         graphics.setComposite(AlphaComposite.Src);
         graphics.drawImage(image, 0, 0, null);
         graphics.dispose();
         ImageTag duplicate = new ImageTag(clone);
-        duplicate.hexEncodedBytesCache = hexEncodedBytesCache;
+        if (id == null) {
+            duplicate.hexEncodedBytesCache = hexEncodedBytesCache;
+        }
         return duplicate;
     }
 

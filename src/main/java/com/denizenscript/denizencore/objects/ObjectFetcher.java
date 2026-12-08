@@ -424,8 +424,9 @@ public class ObjectFetcher {
                 Debug.echoError("Invalid property string '" + properties.get(i) + "'!");
                 continue;
             }
+            String key = unescapeProperty(data.get(0));
             String description = unescapeProperty(data.get(1));
-            object.safeApplyProperty(new Mechanism(data.get(0), pickObjectFor(description, context), context));
+            object.safeApplyProperty(new Mechanism(key, pickObjectFor(description, context), context));
         }
     }
 
@@ -466,7 +467,7 @@ public class ObjectFetcher {
         if (atIndex != -1) {
             String type = value.substring(0, atIndex);
             ObjectType<? extends ObjectTag> toFetch = objectsByPrefix.get(type);
-            if (toFetch != null && (toFetch.canConvertStatic || !TagManager.isStaticParsing)) {
+            if (toFetch != null && (toFetch.canConvertStatic || !TagManager.isStaticParsing())) {
                 ObjectTag fetched = getObjectFrom(toFetch, value, context);
                 if (fetched != null) {
                     return fetched;

@@ -43,8 +43,13 @@ public class Quaternion {
     }
 
     public Quaternion normalized() {
-        double len_inv = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
-        return new Quaternion(x * len_inv, y * len_inv, z * len_inv, w * len_inv);
+        double max = Math.max(Math.max(Math.abs(x), Math.abs(y)), Math.max(Math.abs(z), Math.abs(w)));
+        if (max == 0 || !Double.isFinite(max)) {
+            return new Quaternion(0, 0, 0, 0);
+        }
+        double sx = x / max, sy = y / max, sz = z / max, sw = w / max;
+        double inv = 1.0 / Math.sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
+        return new Quaternion(sx * inv, sy * inv, sz * inv, sw * inv);
     }
 
     public Vector3 transform(Vector3 v) {
@@ -78,8 +83,14 @@ public class Quaternion {
     }
 
     public Quaternion inverse() {
-        double len_sq = x * x + y * y + z * z + w * w;
-        return new Quaternion(-x * len_sq, -y * len_sq, -z * len_sq, w * len_sq);
+        double max = Math.max(Math.max(Math.abs(x), Math.abs(y)), Math.max(Math.abs(z), Math.abs(w)));
+        if (max == 0 || !Double.isFinite(max)) {
+            return new Quaternion(0, 0, 0, 0);
+        }
+        double sx = x / max, sy = y / max, sz = z / max, sw = w / max;
+        double sLenSq = sx * sx + sy * sy + sz * sz + sw * sw;
+        double inv = (1.0 / sLenSq) / max;
+        return new Quaternion(-sx * inv, -sy * inv, -sz * inv, sw * inv);
     }
 
     public Quaternion slerp(Quaternion end, double interpolationAmount) {

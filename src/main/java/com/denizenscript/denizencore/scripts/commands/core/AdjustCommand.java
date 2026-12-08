@@ -127,6 +127,10 @@ public class AdjustCommand extends AbstractCommand {
             String lowerObjectString = CoreUtilities.toLowerCase(objectString);
             Consumer<Mechanism> specialAdjustable = specialAdjustables.get(lowerObjectString);
             if (specialAdjustable != null) {
+                if (entry.getResidingQueue().procedural) {
+                    Debug.echoError("Cannot adjust special adjustable '" + lowerObjectString + "' within a procedural queue.");
+                    return null;
+                }
                 mechanism.adjusting = null;
                 mechanism.isProperty = false;
                 if (mechanism.shouldDebug()) {
@@ -187,8 +191,32 @@ public class AdjustCommand extends AbstractCommand {
         ListTag result = new ListTag(objects.size());
         for (ObjectTag object : objects.objectForms) {
             if (mechanismMap != null) {
-                for (Map.Entry<StringHolder, ObjectTag> entry : mechanismMap.entrySet()) {
-                    object = adjust(object, entry.getKey().str, entry.getValue(), scriptEntry);
+                if (object instanceof ElementTag) {
+                    String lowerObjectString = CoreUtilities.toLowerCase(object.toString());
+                    if (lowerObjectString.startsWith("def:")) {
+                        String defName = lowerObjectString.substring("def:".length());
+                        ObjectTag def = scriptEntry.getResidingQueue().getDefinitionObject(defName);
+                        if (def == null) {
+                            Debug.echoError("Invalid definition name '" + defName + "', cannot adjust");
+                        }
+                        else {
+                            for (Map.Entry<StringHolder, ObjectTag> entry : mechanismMap.entrySet()) {
+                                def = adjust(def, entry.getKey().str, entry.getValue(), scriptEntry);
+                            }
+                            scriptEntry.getResidingQueue().addDefinition(defName, def);
+                            object = def;
+                        }
+                    }
+                    else {
+                        for (Map.Entry<StringHolder, ObjectTag> entry : mechanismMap.entrySet()) {
+                            object = adjust(object, entry.getKey().str, entry.getValue(), scriptEntry);
+                        }
+                    }
+                }
+                else {
+                    for (Map.Entry<StringHolder, ObjectTag> entry : mechanismMap.entrySet()) {
+                        object = adjust(object, entry.getKey().str, entry.getValue(), scriptEntry);
+                    }
                 }
             }
             else {

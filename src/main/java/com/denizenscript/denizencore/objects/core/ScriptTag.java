@@ -395,7 +395,7 @@ public class ScriptTag implements ObjectTag, Adjustable, FlaggableObject {
         // @attribute <ScriptTag.to_json>
         // @returns ElementTag
         // @description
-        // Converts the Script Container to a JSON array.
+        // Converts the Script Container to a JSON object.
         // Best used with 'data' type scripts.
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "to_json", (attribute, object) -> {

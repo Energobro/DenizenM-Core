@@ -99,7 +99,12 @@ public class DataAction {
             ObjectTag obj = provider.getValueAt(key);
             ListTag subList = ListTag.getListFor(obj, context);
             if (index == Integer.MAX_VALUE) {
-                subList.setObject(subList.isEmpty() ? 0 : (subList.size() - 1), value);
+                if (subList.isEmpty()) {
+                    subList.addObject(value);
+                }
+                else {
+                    subList.setObject(subList.size() - 1, value);
+                }
             }
             else {
                 subList.setObject(index - 1, value);
@@ -232,10 +237,12 @@ public class DataAction {
             case REMOVE: {
                 ListTag list = autoList(key, context);
                 if (index != 0) {
-                    if (index == Integer.MAX_VALUE && !list.isEmpty()) {
-                        list.remove(list.size() - 1);
+                    if (index == Integer.MAX_VALUE) {
+                        if (!list.isEmpty()) {
+                            list.remove(list.size() - 1);
+                        }
                     }
-                    else {
+                    else if (index >= 1 && index <= list.size()) {
                         list.remove(index - 1);
                     }
                 }

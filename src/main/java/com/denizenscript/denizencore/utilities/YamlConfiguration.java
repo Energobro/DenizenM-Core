@@ -194,21 +194,27 @@ public class YamlConfiguration {
                 objs.put(entry.getKey(), map);
             }
             else if (entry.getValue() instanceof List) {
-                List list = (List) entry.getValue();
-                List outList = new ArrayList();
-                for (Object obj : list) {
-                    if (obj instanceof Map) {
-                        Map map = new LinkedHashMap((Map) obj);
-                        switchKeys(map);
-                        outList.add(map);
-                    }
-                    else {
-                        outList.add(obj);
-                    }
-                }
-                objs.put(entry.getKey(), outList);
+                objs.put(entry.getKey(), switchList((List) entry.getValue()));
             }
         }
+    }
+
+    private static List switchList(List list) {
+        List outList = new ArrayList(list.size());
+        for (Object obj : list) {
+            if (obj instanceof Map) {
+                Map map = new LinkedHashMap((Map) obj);
+                switchKeys(map);
+                outList.add(map);
+            }
+            else if (obj instanceof List) {
+                outList.add(switchList((List) obj));
+            }
+            else {
+                outList.add(obj);
+            }
+        }
+        return outList;
     }
 
     public static List reverseList(List vals, boolean patchLines) {
@@ -365,13 +371,11 @@ public class YamlConfiguration {
                 dirty = true;
                 return;
             }
-            else if (oPortion == null) {
-                Map<StringHolder, Object> map = new LinkedHashMap<>();
-                portion.put(new StringHolder(parts.get(i)), map);
-                portion = map;
-            }
             else if (oPortion instanceof Map) {
                 portion = (Map<StringHolder, Object>) oPortion;
+            }
+            else if (o == null) {
+                return;
             }
             else {
                 Map<StringHolder, Object> map = new LinkedHashMap<>();

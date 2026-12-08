@@ -93,7 +93,7 @@ public class FileReadCommand extends AbstractCommand implements Holdable {
         try {
             if (!CoreConfiguration.filePathLimit.equals("none")) {
                 File root = new File(DenizenCore.implementation.getDataFolder(), CoreConfiguration.filePathLimit);
-                if (!file.getCanonicalPath().startsWith(root.getCanonicalPath())) {
+                if (!file.getCanonicalFile().toPath().startsWith(root.getCanonicalFile().toPath())) {
                     Debug.echoError("File path '" + path + "' is not within the config's restricted data file path.");
                     scriptEntry.setFinished(true);
                     return null;

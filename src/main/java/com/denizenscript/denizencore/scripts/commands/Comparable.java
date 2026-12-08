@@ -117,8 +117,11 @@ public class Comparable {
             if (text.startsWith("li@")) {
                 list = ListTag.valueOf(text, context);
             }
-            else if (text.startsWith("map@") || text.startsWith("[")) {
+            else if (text.startsWith("map@") || (text.startsWith("[") && text.endsWith("]"))) {
                 map = MapTag.valueOf(text, context);
+                if (map == null && !text.startsWith("map@")) {
+                    list = ListTag.valueOf(text, context);
+                }
             }
             else {
                 list = ListTag.valueOf(text, context);

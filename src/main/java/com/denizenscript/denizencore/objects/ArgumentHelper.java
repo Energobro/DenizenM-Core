@@ -144,26 +144,32 @@ public class ArgumentHelper {
     public static AsciiMatcher HEX_MATCHER = new AsciiMatcher("abcdefABCDEF0123456789");
 
     public static boolean matchesDouble(String arg) {
-        if (arg.length() == 0) {
+        int len = arg.length();
+        if (len == 0) {
             return false;
         }
-        if (!INTEGER_MATCHER.isMatch(arg.charAt(0))) {
+        char c0 = arg.charAt(0);
+        if (!INTEGER_MATCHER.isMatch(c0)) {
             return false;
         }
-        if (!DIGIT_MATCHER.containsAnyMatch(arg)) {
-            return false;
-        }
+        boolean hasMantissaDigit = DIGIT_MATCHER.isMatch(c0);
         boolean hadDoubleSyntax = false;
         boolean hadDecimal = false;
-        for (int i = 1; i < arg.length(); i++) {
-            if (!DIGIT_MATCHER.isMatch(arg.charAt(i))) {
+        for (int i = 1; i < len; i++) {
+            char c = arg.charAt(i);
+            if (DIGIT_MATCHER.isMatch(c)) {
+                if (!hadDoubleSyntax) {
+                    hasMantissaDigit = true;
+                }
+            }
+            else {
                 if (hadDoubleSyntax) {
                     return false;
                 }
-                if (arg.charAt(i) == '.' && !hadDecimal) {
+                if (c == '.' && !hadDecimal) {
                     hadDecimal = true;
                 }
-                else if (i + 1 < arg.length() && DOUBLE_SPECIAL_MATCHER.isMatch(arg.charAt(i))
+                else if (hasMantissaDigit && i + 2 < len && DOUBLE_SPECIAL_MATCHER.isMatch(c)
                         && PREFIX_MATCHER.isMatch(arg.charAt(i + 1))) {
                     hadDoubleSyntax = true;
                     i++;
@@ -173,11 +179,13 @@ public class ArgumentHelper {
                 }
             }
         }
-        return true;
+        return hasMantissaDigit;
     }
 
-    private static final int MIN_LONG_LENGTH = Long.toString(Long.MIN_VALUE).length();
-    private static final int MAX_LONG_LENGTH = Long.toString(Long.MAX_VALUE).length();
+    private static final String MIN_LONG_STR = Long.toString(Long.MIN_VALUE);
+    private static final String MAX_LONG_STR = Long.toString(Long.MAX_VALUE);
+    private static final int MIN_LONG_LENGTH = MIN_LONG_STR.length();
+    private static final int MAX_LONG_LENGTH = MAX_LONG_STR.length();
 
     public static boolean matchesInteger(String arg) {
         if (!INTEGER_MATCHER.isOnlyMatches(arg)) {
@@ -186,9 +194,27 @@ public class ArgumentHelper {
         if (!matchesDouble(arg)) {
             return false;
         }
+        int len = arg.length();
         char firstChar = arg.charAt(0);
-        if (arg.length() > ((firstChar == '-' || firstChar == '+') ? MIN_LONG_LENGTH : MAX_LONG_LENGTH)) {
+        int maxLen = (firstChar == '-' || firstChar == '+') ? MIN_LONG_LENGTH : MAX_LONG_LENGTH;
+        if (len > maxLen) {
             return false;
+        }
+        if (len == maxLen) {
+            if (firstChar == '-') {
+                return arg.compareTo(MIN_LONG_STR) <= 0;
+            }
+            if (firstChar == '+') {
+                for (int i = 0; i < MAX_LONG_LENGTH; i++) {
+                    char a = arg.charAt(i + 1);
+                    char b = MAX_LONG_STR.charAt(i);
+                    if (a != b) {
+                        return a < b;
+                    }
+                }
+                return true;
+            }
+            return arg.compareTo(MAX_LONG_STR) <= 0;
         }
         return true;
     }

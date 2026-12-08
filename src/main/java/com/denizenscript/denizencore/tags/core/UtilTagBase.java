@@ -69,16 +69,28 @@ public class UtilTagBase extends PseudoObjectTagBase<UtilTagBase> {
                 String stc = attribute.getParam();
                 attribute.fulfill(1);
                 if (attribute.startsWith("to")) {
-                    if (ArgumentHelper.matchesInteger(stc) && ArgumentHelper.matchesInteger(attribute.getParam())) {
-                        int min = Integer.parseInt(stc);
-                        int max = attribute.getIntParam();
+                    if (attribute.hasParam() && ArgumentHelper.matchesInteger(stc) && ArgumentHelper.matchesInteger(attribute.getParam())) {
+                        long min = Long.parseLong(stc);
+                        long max = Long.parseLong(attribute.getParam());
                         // in case the first number is larger than the second, reverse them
                         if (min > max) {
-                            int store = min;
+                            long store = min;
                             min = max;
                             max = store;
                         }
-                        return new ElementTag(CoreUtilities.getRandom().nextInt(max - min + 1) + min);
+                        if (min == max) {
+                            return new ElementTag(min);
+                        }
+                        long bound = max - min + 1;
+                        if (bound > 0) {
+                            return new ElementTag(CoreUtilities.getRandom().nextLong(bound) + min);
+                        }
+                        long r;
+                        do {
+                            r = CoreUtilities.getRandom().nextLong();
+                        }
+                        while (r < min || r > max);
+                        return new ElementTag(r);
                     }
                 }
             }
@@ -286,8 +298,18 @@ public class UtilTagBase extends PseudoObjectTagBase<UtilTagBase> {
                 return null;
             }
             long to = toElement.asInt();
-            long from = input.getElement("from", "1").asInt();
-            long every = input.getElement("every", "1").asInt();
+            ElementTag fromEl = input.getElement("from", "1");
+            ElementTag everyEl = input.getElement("every", "1");
+            if (!fromEl.isInt() || !everyEl.isInt()) {
+                attribute.echoError("Invalid 'from' or 'every' input to util.list_numbers: must be integers.");
+                return null;
+            }
+            long from = fromEl.asInt();
+            long every = everyEl.asInt();
+            if (every <= 0) {
+                attribute.echoError("Invalid 'every' input to util.list_numbers: must be positive.");
+                return null;
+            }
             ListTag result = new ListTag();
             for (long i = from; i <= to; i += every) {
                 result.addObject(new ElementTag(i));
@@ -305,7 +327,14 @@ public class UtilTagBase extends PseudoObjectTagBase<UtilTagBase> {
         // Consider instead using <@link tag util.list_numbers>
         // -->
         tagProcessor.registerStaticTag(ListTag.class, ElementTag.class, "list_numbers_to", (attribute, object, toElement) -> {
+            if (!toElement.isInt()) {
+                attribute.echoError("Invalid count input to util.list_numbers_to: must be an integer.");
+                return null;
+            }
             int to = toElement.asInt();
+            if (to <= 0) {
+                return new ListTag();
+            }
             ListTag result = new ListTag(to);
             for (int i = 1; i <= to; i++) {
                 result.addObject(new ElementTag(i));
@@ -320,7 +349,14 @@ public class UtilTagBase extends PseudoObjectTagBase<UtilTagBase> {
         // Returns a list of the specified size where each entry is blank (zero characters long).
         // -->
         tagProcessor.registerStaticTag(ListTag.class, ElementTag.class, "empty_list_entries", (attribute, object, toElement) -> {
+            if (!toElement.isInt()) {
+                attribute.echoError("Invalid count input to util.empty_list_entries: must be an integer.");
+                return null;
+            }
             int to = toElement.asInt();
+            if (to <= 0) {
+                return new ListTag();
+            }
             ListTag result = new ListTag(to);
             for (int i = 1; i <= to; i++) {
                 result.addObject(new ElementTag("", true));
@@ -546,7 +582,7 @@ public class UtilTagBase extends PseudoObjectTagBase<UtilTagBase> {
                     return new ElementTag(format.format(currentDate));
                 }
             }
-            else if (attribute.startsWith("format", 2) && attribute.hasParam()) {
+            else if (attribute.startsWith("format", 2) && attribute.hasContext(2)) {
                 try {
                     attribute.fulfill(1);
                     format.applyPattern(attribute.getParam());
@@ -798,11 +834,12 @@ public class UtilTagBase extends PseudoObjectTagBase<UtilTagBase> {
         // @attribute <util.ram_usage>
         // @returns ElementTag(Number)
         // @description
-        // How much RAM is used by the server, in bytes (free memory).
-        // Equivalent to ram_max minus ram_free
+        // How much RAM is used by the server, in bytes.
+        // Equivalent to ram_allocated minus ram_free.
         // -->
         tagProcessor.registerTag(ElementTag.class, "ram_usage", (attribute, object) -> {
-            return new ElementTag(Runtime.getRuntime().maxMemory() - Runtime.getRuntime().freeMemory());
+            Runtime rt = Runtime.getRuntime();
+            return new ElementTag(rt.totalMemory() - rt.freeMemory());
         });
 
         // <--[tag]
@@ -979,7 +1016,7 @@ public class UtilTagBase extends PseudoObjectTagBase<UtilTagBase> {
 
         // <--[tag]
         // @attribute <util.mongo_connections>
-        // @returns ElementTag
+        // @returns ListTag
         // @description
         // Returns a list of all Mongo connections opened by <@link command mongo>.
         // -->

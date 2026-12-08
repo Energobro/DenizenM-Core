@@ -17,8 +17,10 @@ import com.denizenscript.denizencore.scripts.queues.ScriptQueue;
 import com.denizenscript.denizencore.scripts.queues.core.InstantQueue;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class CustomScriptContainer extends ScriptContainer {
 
@@ -84,11 +86,15 @@ public class CustomScriptContainer extends ScriptContainer {
     public HashMap<String, String> defaultVars = new HashMap<>();
 
     public HashMap<String, ObjectTag> getVars() {
+        return getVars(new HashSet<>());
+    }
+
+    private HashMap<String, ObjectTag> getVars(Set<CustomScriptContainer> visited) {
         HashMap<String, ObjectTag> vars;
-        if (inherit != null) {
+        if (visited.add(this) && inherit != null) {
             ScriptContainer sc = ScriptRegistry.getScriptContainer(inherit);
-            if (sc instanceof CustomScriptContainer) {
-                vars = ((CustomScriptContainer) sc).getVars();
+            if (sc instanceof CustomScriptContainer parent && !visited.contains(parent)) {
+                vars = parent.getVars(visited);
             }
             else {
                 vars = new HashMap<>();
@@ -101,6 +107,45 @@ public class CustomScriptContainer extends ScriptContainer {
             vars.put(str.getKey(), new ElementTag(str.getValue()));
         }
         return vars;
+    }
+
+    private CustomScriptContainer getParent() {
+        if (inherit == null) {
+            return null;
+        }
+        ScriptContainer sc = ScriptRegistry.getScriptContainer(inherit);
+        return sc instanceof CustomScriptContainer parent ? parent : null;
+    }
+
+    public boolean hasTagScript(String path) {
+        return findSectionInHierarchy("tags." + path) != null;
+    }
+
+    public boolean hasMechScript(String path) {
+        return findSectionInHierarchy("mechanisms." + path) != null;
+    }
+
+    private CustomScriptContainer findSectionInHierarchy(String sectionPath) {
+        CustomScriptContainer csc = this;
+        Set<CustomScriptContainer> visited = null;
+        while (csc != null) {
+            if (csc.containsScriptSection(sectionPath)) {
+                return csc;
+            }
+            CustomScriptContainer parent = csc.getParent();
+            if (parent == null) {
+                return null;
+            }
+            if (visited == null) {
+                visited = new HashSet<>();
+                visited.add(csc);
+            }
+            if (!visited.add(parent)) {
+                return null;
+            }
+            csc = parent;
+        }
+        return null;
     }
 
     public String inherit = null;
@@ -121,42 +166,35 @@ public class CustomScriptContainer extends ScriptContainer {
     }
 
     public ListTag runTagScript(String path, ObjectTag val, CustomObjectTag obj, ScriptEntryData data) {
-        CustomScriptContainer csc = this;
-        while (csc != null) {
-            if (csc.containsScriptSection("tags." + path)) {
-                Debug.echoDebug(this, "[CustomObject] Calculating tag: " + path + " for " + csc.getName());
-                ScriptQueue queue = new InstantQueue("TAG_" + csc.getName() + "_" + path + "__");
-                List<ScriptEntry> listOfEntries = csc.getEntries(data, "tags." + path);
-                CustomScriptContextSource cscs = new CustomScriptContextSource();
-                cscs.obj = obj;
-                cscs.value = val;
-                queue.setContextSource(cscs);
-                queue.addEntries(listOfEntries);
-                queue.start();
-                return queue.determinations;
-            }
-            Debug.echoDebug(this, "[CustomObject] Grabbing parent of " + csc.getName());
-            csc = ScriptRegistry.getScriptContainer(csc.inherit);
+        CustomScriptContainer csc = findSectionInHierarchy("tags." + path);
+        if (csc != null) {
+            Debug.echoDebug(this, "[CustomObject] Calculating tag: " + path + " for " + csc.getName());
+            ScriptQueue queue = new InstantQueue("TAG_" + csc.getName() + "_" + path + "__");
+            List<ScriptEntry> listOfEntries = csc.getEntries(data, "tags." + path);
+            CustomScriptContextSource cscs = new CustomScriptContextSource();
+            cscs.obj = obj;
+            cscs.value = val;
+            queue.setContextSource(cscs);
+            queue.addEntries(listOfEntries);
+            queue.start();
+            return queue.determinations;
         }
         Debug.echoDebug(this, "Unable to find tag handler for " + path + " for " + this.getName());
         return null;
     }
 
     public ListTag runMechScript(String path, CustomObjectTag obj, ObjectTag value) {
-        CustomScriptContainer csc = this;
-        while (csc != null) {
-            if (csc.containsScriptSection("mechanisms." + path)) {
-                ScriptQueue queue = new InstantQueue("MECH_" + csc.getName() + "_" + path + "__");
-                List<ScriptEntry> listOfEntries = csc.getEntries(DenizenCore.implementation.getEmptyScriptEntryData(), "mechanisms." + path);
-                CustomScriptContextSource cscs = new CustomScriptContextSource();
-                cscs.obj = obj;
-                cscs.value = value;
-                queue.setContextSource(cscs);
-                queue.addEntries(listOfEntries);
-                queue.start();
-                return queue.determinations;
-            }
-            csc = ScriptRegistry.getScriptContainer(csc.inherit);
+        CustomScriptContainer csc = findSectionInHierarchy("mechanisms." + path);
+        if (csc != null) {
+            ScriptQueue queue = new InstantQueue("MECH_" + csc.getName() + "_" + path + "__");
+            List<ScriptEntry> listOfEntries = csc.getEntries(DenizenCore.implementation.getEmptyScriptEntryData(), "mechanisms." + path);
+            CustomScriptContextSource cscs = new CustomScriptContextSource();
+            cscs.obj = obj;
+            cscs.value = value;
+            queue.setContextSource(cscs);
+            queue.addEntries(listOfEntries);
+            queue.start();
+            return queue.determinations;
         }
         return null;
     }

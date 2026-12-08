@@ -137,7 +137,14 @@ public class TimeTag implements ObjectTag, Adjustable, FlaggableObject {
     }
 
     public TimeTag(int year, int month, int day, int hour, int minute, int second, int millisecond, ZoneOffset offset) {
-        this(ZonedDateTime.of(year, month, day, hour, minute, second, millisecond * 1_000_000, offset));
+        this(ZonedDateTime.of(year, month, day, hour, minute, second, validateMillisToNanos(millisecond), offset));
+    }
+
+    private static int validateMillisToNanos(int millisecond) {
+        if (millisecond < 0 || millisecond > 999) {
+            throw new DateTimeException("Invalid value for MilliOfSecond (valid values 0 - 999): " + millisecond);
+        }
+        return millisecond * 1_000_000;
     }
 
     public TimeTag(ZonedDateTime instant) {
@@ -357,7 +364,7 @@ public class TimeTag implements ObjectTag, Adjustable, FlaggableObject {
         // @attribute <TimeTag.hour>
         // @returns ElementTag(Number)
         // @description
-        // Returns the hour-of-day of this TimeTag, from 1 to 24.
+        // Returns the hour-of-day of this TimeTag, from 0 to 23.
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "hour", (attribute, object) -> {
             return new ElementTag(object.hour());
@@ -584,17 +591,14 @@ public class TimeTag implements ObjectTag, Adjustable, FlaggableObject {
             if (day < 1 || day > 31) {
                 return null;
             }
+            YearMonth ym = YearMonth.of(object.year(), object.month());
             if (object.day() < day) {
-                if (object.month() == 1) {
-                    return new TimeTag(object.year() - 1, 12, day, 0, 0, 0, 0, object.instant.getOffset());
-                }
-                else {
-                    return new TimeTag(object.year(), object.month() - 1, day, 0, 0, 0, 0, object.instant.getOffset());
-                }
+                ym = ym.minusMonths(1);
             }
-            else {
-                return new TimeTag(object.year(), object.month(), day, 0, 0, 0, 0, object.instant.getOffset());
+            while (ym.lengthOfMonth() < day) {
+                ym = ym.minusMonths(1);
             }
+            return new TimeTag(ym.getYear(), ym.getMonthValue(), day, 0, 0, 0, 0, object.instant.getOffset());
         });
 
         // <--[tag]
@@ -612,17 +616,14 @@ public class TimeTag implements ObjectTag, Adjustable, FlaggableObject {
             if (day < 1 || day > 31) {
                 return null;
             }
+            YearMonth ym = YearMonth.of(object.year(), object.month());
             if (object.day() >= day) {
-                if (object.month() == 12) {
-                    return new TimeTag(object.year() + 1, 1, day, 0, 0, 0, 0, object.instant.getOffset());
-                }
-                else {
-                    return new TimeTag(object.year(), object.month() + 1, day, 0, 0, 0, 0, object.instant.getOffset());
-                }
+                ym = ym.plusMonths(1);
             }
-            else {
-                return new TimeTag(object.year(), object.month(), day, 0, 0, 0, 0, object.instant.getOffset());
+            while (ym.lengthOfMonth() < day) {
+                ym = ym.plusMonths(1);
             }
+            return new TimeTag(ym.getYear(), ym.getMonthValue(), day, 0, 0, 0, 0, object.instant.getOffset());
         });
 
         // <--[tag]
@@ -688,7 +689,7 @@ public class TimeTag implements ObjectTag, Adjustable, FlaggableObject {
         // A TimeTag for Sunday will also return a DurationTag of '1d' when used on a Monday.
         // If positive/negative differences are required, consider instead using <@link tag TimeTag.duration_since>.
         // -->
-        tagProcessor.registerStaticTag(DurationTag.class, "from_now", (attribute, object) -> {
+        tagProcessor.registerTag(DurationTag.class, "from_now", (attribute, object) -> {
             return new DurationTag(Math.abs(object.millis() - DenizenCore.currentTimeMillis) / 1000.0);
         });
 
@@ -734,7 +735,14 @@ public class TimeTag implements ObjectTag, Adjustable, FlaggableObject {
         // There are a variety of additional symbols accepted, as listed under "Patterns for Formatting and Parsing" on <@link url https://docs.oracle.com/javase/8/docs/api/java/time/format/DateTimeFormatter.html>.
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "format", (attribute, object) -> {
-            return new ElementTag(object.format(attribute.hasParam() ? attribute.getParam() : null));
+            String pattern = attribute.hasParam() ? attribute.getParam() : null;
+            try {
+                return new ElementTag(object.format(pattern));
+            }
+            catch (IllegalArgumentException | DateTimeException ex) {
+                attribute.echoError("Invalid time format '" + pattern + "': " + ex.getMessage());
+                return null;
+            }
         });
 
         tagProcessor.registerTag(DurationTag.class, "duration_compat", (attribute, object) -> {

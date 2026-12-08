@@ -83,7 +83,7 @@ public class MongoCommand extends AbstractCommand implements Holdable {
     //
     // @Usage
     // Use to connect to a Mongo instance.
-    // - ~mongo id:name connect:<secret[uri]>
+    // - ~mongo id:name connect:<secret[uri]> database:my_db collection:my_collection
     //
     // @Usage
     // Use to disconnect from a Mongo instance.
@@ -189,6 +189,7 @@ public class MongoCommand extends AbstractCommand implements Holdable {
                                    @ArgPrefixed @ArgDefaultNull @ArgName("use_collection") String newCollection) {
         if (!CoreConfiguration.allowMongo) {
             Debug.echoError(scriptEntry, "Mongo disabled by config!");
+            scriptEntry.setFinished(true);
             return;
         }
         String connectionId = CoreUtilities.toLowerCase(id);
@@ -212,20 +213,34 @@ public class MongoCommand extends AbstractCommand implements Holdable {
                         return;
                     }
                     DenizenCore.schedule(new AsyncSchedulable(new OneTimeSchedulable(() -> {
-                        String conStr = uri.getValue();
-                        if (!conStr.startsWith("mongodb://") && !conStr.startsWith("mongodb+srv://")) {
-                            conStr = "mongodb://" + conStr;
-                        }
-                        Debug.echoDebug(scriptEntry, "Connecting to Mongo server...");
-                        MongoClient con;
+                        MongoClient con = null;
                         MongoDatabase db;
                         MongoCollection<Document> col;
                         try {
+                            String conStr = uri.getValue();
+                            if (conStr == null) {
+                                DenizenCore.runOnMainThread(() -> {
+                                    Debug.echoError(scriptEntry, "Invalid Mongo connection URI secret (secret value is missing)!");
+                                    scriptEntry.setFinished(true);
+                                });
+                                return;
+                            }
+                            if (!conStr.startsWith("mongodb://") && !conStr.startsWith("mongodb+srv://")) {
+                                conStr = "mongodb://" + conStr;
+                            }
+                            Debug.echoDebug(scriptEntry, "Connecting to Mongo server...");
                             con = MongoClients.create(conStr);
                             db = con.getDatabase(database);
                             col = db.getCollection(collection);
                         }
                         catch (final Exception e) {
+                            if (con != null) {
+                                try {
+                                    con.close();
+                                }
+                                catch (Exception ignored) {
+                                }
+                            }
                             DenizenCore.runOnMainThread(() -> {
                                 Debug.echoError(scriptEntry, "Mongo Exception: " + e.getMessage());
                                 if (CoreConfiguration.debugVerbose) {
@@ -265,6 +280,7 @@ public class MongoCommand extends AbstractCommand implements Holdable {
                         Debug.echoError(e);
                     }
                     Debug.echoDebug(scriptEntry, "Disconnected from '" + id + "'.");
+                    scriptEntry.setFinished(true);
                     return;
                 }
                 if (connection.database == null) {
@@ -348,7 +364,7 @@ public class MongoCommand extends AbstractCommand implements Holdable {
                         Debug.echoDebug(scriptEntry, "Inserting data into Collection: '" + connection.collection.getNamespace() + "'...");
                         InsertOneResult result = connection.collection.insertOne(new Document(insertData));
                         if (result.getInsertedId() != null) {
-                            scriptEntry.saveObject("inserted_id", new ElementTag(result.getInsertedId().asObjectId().getValue().toString()));
+                            scriptEntry.saveObject("inserted_id", new ElementTag(bsonIdToString(result.getInsertedId())));
                         }
                         else {
                             scriptEntry.saveObject("inserted_id", null);
@@ -379,7 +395,7 @@ public class MongoCommand extends AbstractCommand implements Holdable {
                         if (upsert) {
                             result = connection.collection.updateMany(new Document(updateMap), new Document(newMap), new UpdateOptions().upsert(true));
                             if (result.getUpsertedId() != null) {
-                                scriptEntry.saveObject("upserted_id", new ElementTag(result.getUpsertedId().asObjectId().getValue().toString()));
+                                scriptEntry.saveObject("upserted_id", new ElementTag(bsonIdToString(result.getUpsertedId())));
                             }
                             else {
                                 scriptEntry.saveObject("upserted_id", null);
@@ -428,13 +444,30 @@ public class MongoCommand extends AbstractCommand implements Holdable {
                 if (CoreConfiguration.debugVerbose) {
                     Debug.echoError(scriptEntry, e);
                 }
+                scriptEntry.setFinished(true);
             }
         };
-        if (!scriptEntry.shouldWaitFor()) {
+        if (scriptEntry.shouldWaitFor()) {
             DenizenCore.schedule(new AsyncSchedulable(new OneTimeSchedulable(runnable, 0)));
         }
         else {
             runnable.run();
         }
+    }
+
+    public static String bsonIdToString(BsonValue val) {
+        if (val.isObjectId()) {
+            return val.asObjectId().getValue().toString();
+        }
+        if (val.isString()) {
+            return val.asString().getValue();
+        }
+        if (val.isInt32()) {
+            return String.valueOf(val.asInt32().getValue());
+        }
+        if (val.isInt64()) {
+            return String.valueOf(val.asInt64().getValue());
+        }
+        return val.toString();
     }
 }

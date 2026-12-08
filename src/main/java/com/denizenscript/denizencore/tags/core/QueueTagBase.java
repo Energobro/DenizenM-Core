@@ -61,10 +61,13 @@ public class QueueTagBase {
             event.setReplacedObject(CoreUtilities.autoAttrib(queue, event.getAttributes().fulfill(1)));
             return;
         }
+        if (event.getScriptEntry() == null) {
+            return;
+        }
         ScriptQueue queue = event.getScriptEntry().getResidingQueue();
         if (queue == null) {
             return;
         }
-        event.setReplacedObject(CoreUtilities.autoAttrib(new QueueTag(event.getScriptEntry().getResidingQueue()), attribute.fulfill(1)));
+        event.setReplacedObject(CoreUtilities.autoAttrib(new QueueTag(queue), attribute.fulfill(1)));
     }
 }

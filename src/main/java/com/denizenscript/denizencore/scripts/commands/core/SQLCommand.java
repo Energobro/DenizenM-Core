@@ -191,6 +191,7 @@ public class SQLCommand extends AbstractCommand implements Holdable {
     public void execute(final ScriptEntry scriptEntry) {
         if (!CoreConfiguration.allowSQL) {
             Debug.echoError(scriptEntry, "SQL disabled by config!");
+            scriptEntry.setFinished(true);
             return;
         }
         ElementTag action = scriptEntry.getElement("action");
@@ -205,7 +206,7 @@ public class SQLCommand extends AbstractCommand implements Holdable {
             Debug.report(scriptEntry, getName(), sqlID, action, server, username, passwordFile, query);
         }
         if (!action.asString().equalsIgnoreCase("connect") &&
-                (!action.asString().equalsIgnoreCase("query") || !scriptEntry.shouldWaitFor())) {
+                ((!action.asString().equalsIgnoreCase("query") && !action.asString().equalsIgnoreCase("update")) || !scriptEntry.shouldWaitFor())) {
             scriptEntry.setFinished(true);
         }
         try {
@@ -283,8 +284,17 @@ public class SQLCommand extends AbstractCommand implements Holdable {
                     // Finishes on this thread rather than bouncing to the main one: the map is concurrent now, Debug routes its own output to the main thread already,
                     // and setFinished's volatile write is what publishes everything done here to the waiting queue.
                     if (con != null) {
-                        connections.put(sqlID.asString().toUpperCase(), con);
-                        Debug.echoDebug(scriptEntry, "Successfully connected to " + server);
+                        if (connections.putIfAbsent(sqlID.asString().toUpperCase(), con) != null) {
+                            try {
+                                con.close();
+                            }
+                            catch (SQLException ignored) {
+                            }
+                            Debug.echoError(scriptEntry, "Already connected to a server with ID '" + sqlID.asString() + "'!");
+                        }
+                        else {
+                            Debug.echoDebug(scriptEntry, "Successfully connected to " + server);
+                        }
                         scriptEntry.setFinished(true);
                     }
                     else {
@@ -320,9 +330,8 @@ public class SQLCommand extends AbstractCommand implements Holdable {
                 }
                 Debug.echoDebug(scriptEntry, "Running query " + query.asString());
                 Runnable doQuery = () -> {
-                    try {
-                        Statement statement = con.createStatement();
-                        ResultSet set = statement.executeQuery(query.asString());
+                    try (Statement statement = con.createStatement();
+                         ResultSet set = statement.executeQuery(query.asString())) {
                         ResultSetMetaData rsmd = set.getMetaData();
                         final int columns = rsmd.getColumnCount();
                         int count = 0;
@@ -379,24 +388,25 @@ public class SQLCommand extends AbstractCommand implements Holdable {
                 }
                 Debug.echoDebug(scriptEntry, "Running update " + query.asString());
                 Runnable doUpdate = () -> {
-                    try {
-                        Statement statement = con.createStatement();
+                    try (Statement statement = con.createStatement()) {
                         int affected = statement.executeUpdate(query.asString(), Statement.RETURN_GENERATED_KEYS);
                         scriptEntry.saveObject("affected_rows", new ElementTag(affected));
-                        ResultSet set = statement.getGeneratedKeys();
-                        ResultSetMetaData rsmd = set.getMetaData();
-                        int columns = rsmd.getColumnCount();
+                        int columns;
                         ListTag rows = new ListTag();
                         ListTag resultList = new ListTag();
-                        while (set.next()) {
-                            StringBuilder current = new StringBuilder();
-                            ListTag subList = new ListTag();
-                            for (int i = 0; i < columns; i++) {
-                                current.append(EscapeTagUtil.escape(set.getString(i + 1))).append("/");
-                                subList.addObject(new ElementTag(set.getString(i + 1)));
+                        try (ResultSet set = statement.getGeneratedKeys()) {
+                            ResultSetMetaData rsmd = set.getMetaData();
+                            columns = rsmd.getColumnCount();
+                            while (set.next()) {
+                                StringBuilder current = new StringBuilder();
+                                ListTag subList = new ListTag();
+                                for (int i = 0; i < columns; i++) {
+                                    current.append(EscapeTagUtil.escape(set.getString(i + 1))).append("/");
+                                    subList.addObject(new ElementTag(set.getString(i + 1)));
+                                }
+                                rows.add(current.toString());
+                                resultList.addObject(subList);
                             }
-                            rows.add(current.toString());
-                            resultList.addObject(subList);
                         }
                         scriptEntry.saveObject("result", rows);
                         scriptEntry.saveObject("result_list", resultList);
@@ -426,6 +436,7 @@ public class SQLCommand extends AbstractCommand implements Holdable {
         }
         catch (SQLException ex) {
             Debug.echoError(scriptEntry, "SQL Exception: " + ex.getMessage());
+            scriptEntry.setFinished(true);
             if (CoreConfiguration.debugVerbose) {
                 Debug.echoError(scriptEntry, ex);
             }

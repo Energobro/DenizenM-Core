@@ -34,16 +34,21 @@ public class EnumHelper<T> {
 
     public EnumHelper(Class<T> clazz) {
         targetClass = clazz;
-        try {
-            for (Field f : clazz.getDeclaredFields()) {
-                f.setAccessible(true);
-                if (Modifier.isStatic(f.getModifiers()) && f.getType() == clazz) {
-                    valuesMapLower.put(cleanKey(f.getName()), (T) f.get(null));
-                }
+        boolean publicClass = Modifier.isPublic(clazz.getModifiers());
+        for (Field f : clazz.getDeclaredFields()) {
+            int mods = f.getModifiers();
+            if (!Modifier.isStatic(mods) || f.getType() != clazz) {
+                continue;
             }
-        }
-        catch (Throwable ex) {
-            Debug.echoError(ex);
+            try {
+                if (!publicClass || !Modifier.isPublic(mods)) {
+                    f.setAccessible(true);
+                }
+                valuesMapLower.put(cleanKey(f.getName()), (T) f.get(null));
+            }
+            catch (Throwable ex) {
+                Debug.echoError(ex);
+            }
         }
     }
 }

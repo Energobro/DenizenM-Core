@@ -162,13 +162,15 @@ public class Debug {
 
     /** Echos an error message, using a specific script container as the context source with optional extra text content. */
     public static void echoError(ScriptContainer script, String addedContext, String error) {
-        Debug.pushErrorContext(script);
-        try {
-            DenizenCore.runOnMainThread(() -> DebugInternals.echoErrorInternal(null, addedContext, error, true));
-        }
-        finally {
-            Debug.popErrorContext();
-        }
+        DenizenCore.runOnMainThread(() -> {
+            Debug.pushErrorContext(script);
+            try {
+                DebugInternals.echoErrorInternal(null, addedContext, error, true);
+            }
+            finally {
+                Debug.popErrorContext();
+            }
+        });
     }
 
     /** Echos an error message, using a specific script entry as the context source. */
@@ -222,6 +224,9 @@ public class Debug {
             case Header:
                 message = "<LP>+- " + message + "<LP> ---------+";
                 break;
+            case Spacer:
+                message = "";
+                break;
         }
         final String finalMessage = message;
         DenizenCore.runOnMainThread(() -> DebugInternals.finalOutputDebugText(finalMessage, null, true));
@@ -269,6 +274,9 @@ public class Debug {
                 break;
             case Header:
                 message = "<LP>+- " + message + "<LP> ---------+";
+                break;
+            case Spacer:
+                message = "";
                 break;
         }
         final String finalMessage = message;

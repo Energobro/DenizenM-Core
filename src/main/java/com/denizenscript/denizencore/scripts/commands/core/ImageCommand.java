@@ -186,6 +186,7 @@ public class ImageCommand extends AbstractCommand implements Holdable {
                 if (loadedImages.remove(idLower) == null) {
                     Debug.echoError("No loaded image with id '" + id + "'.");
                 }
+                scriptEntry.setFinished(true);
             }
         }
     }

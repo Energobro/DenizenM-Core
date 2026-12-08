@@ -107,7 +107,7 @@ public class RedisHelper {
             Debug.report(scriptEntry, "redis", id, action, host, auth, port, AbstractCommand.db("ssl", ssl), channels, channel, message, command, args);
         }
         if (!action.asString().equalsIgnoreCase("connect") &&
-                (!action.asString().equalsIgnoreCase("command") || !scriptEntry.shouldWaitFor())) {
+                ((!action.asString().equalsIgnoreCase("command") && !action.asString().equalsIgnoreCase("publish")) || !scriptEntry.shouldWaitFor())) {
             scriptEntry.setFinished(true);
         }
         try {
@@ -138,11 +138,19 @@ public class RedisHelper {
                         }
                     }
                     catch (final Exception e) {
+                        if (con != null) {
+                            try {
+                                con.close();
+                            }
+                            catch (Exception ignored) {
+                            }
+                        }
                         Debug.echoError(scriptEntry, "Redis Exception: " + e.getMessage());
                         scriptEntry.setFinished(true);
                         if (CoreConfiguration.debugVerbose) {
                             Debug.echoError(scriptEntry, e);
                         }
+                        return;
                     }
                     if (CoreConfiguration.debugVerbose) {
                         Debug.echoDebug(scriptEntry, "Connection did not error");
@@ -201,7 +209,15 @@ public class RedisHelper {
                 for (int i = 0; i < channels.size(); i++) {
                     channelArr[i] = CoreUtilities.toLowerCase(channels.get(i));
                 }
-                runChecked(() -> { con.psubscribe(jedisPubSub, channelArr); scriptEntry.setFinished(true); }, scriptEntry);
+                runChecked(() -> {
+                    try {
+                        con.psubscribe(jedisPubSub, channelArr);
+                    }
+                    finally {
+                        subscriptions.remove(redisID, jedisPubSub);
+                        scriptEntry.setFinished(true);
+                    }
+                }, scriptEntry);
             }
             else if (action.asString().equalsIgnoreCase("unsubscribe")) {
                 scriptEntry.setFinished(true);

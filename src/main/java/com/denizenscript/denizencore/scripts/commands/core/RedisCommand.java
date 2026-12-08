@@ -181,6 +181,7 @@ public class RedisCommand extends AbstractCommand implements Holdable {
     public void execute(final ScriptEntry scriptEntry) {
         if (!CoreConfiguration.allowRedis) {
             Debug.echoError(scriptEntry, "Redis disabled by config!");
+            scriptEntry.setFinished(true);
             return;
         }
         everUsed = true;

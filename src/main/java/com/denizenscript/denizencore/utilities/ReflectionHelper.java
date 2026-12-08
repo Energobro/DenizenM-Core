@@ -315,6 +315,15 @@ public class ReflectionHelper {
                     else if (f.getType() == boolean.class) {
                         method = UNSAFE_PUT_BOOL;
                     }
+                    else if (f.getType() == byte.class) {
+                        method = UNSAFE_PUT_BYTE;
+                    }
+                    else if (f.getType() == short.class) {
+                        method = UNSAFE_PUT_SHORT;
+                    }
+                    else if (f.getType() == char.class) {
+                        method = UNSAFE_PUT_CHAR;
+                    }
                     else {
                         echoError("Cannot create a setter for primitive type '" + f.getType().getName() + "'");
                         return null;
@@ -356,16 +365,23 @@ public class ReflectionHelper {
 
     private static void validateUnsafe() {
         if (!haveLoadedUnsafeMethods) {
-            haveLoadedUnsafeMethods = true;
-            enableUnsafe();
-            UNSAFE_STATIC_FIELD_OFFSET = getMethodHandle(UNSAFE.getClass(), "staticFieldOffset", Field.class).bindTo(UNSAFE);
-            UNSAFE_FIELD_OFFSET = getMethodHandle(UNSAFE.getClass(), "objectFieldOffset", Field.class).bindTo(UNSAFE);
-            UNSAFE_PUT_OBJECT = getMethodHandle(UNSAFE.getClass(), "putObject", Object.class, long.class, Object.class).bindTo(UNSAFE);
-            UNSAFE_PUT_FLOAT = getMethodHandle(UNSAFE.getClass(), "putFloat", Object.class, long.class, float.class).bindTo(UNSAFE);
-            UNSAFE_PUT_DOUBLE = getMethodHandle(UNSAFE.getClass(), "putDouble", Object.class, long.class, double.class).bindTo(UNSAFE);
-            UNSAFE_PUT_INT = getMethodHandle(UNSAFE.getClass(), "putInt", Object.class, long.class, int.class).bindTo(UNSAFE);
-            UNSAFE_PUT_LONG = getMethodHandle(UNSAFE.getClass(), "putLong", Object.class, long.class, long.class).bindTo(UNSAFE);
-            UNSAFE_PUT_BOOL = getMethodHandle(UNSAFE.getClass(), "putBoolean", Object.class, long.class, boolean.class).bindTo(UNSAFE);
+            synchronized (ReflectionHelper.class) {
+                if (!haveLoadedUnsafeMethods) {
+                    enableUnsafe();
+                    UNSAFE_STATIC_FIELD_OFFSET = getMethodHandle(UNSAFE.getClass(), "staticFieldOffset", Field.class).bindTo(UNSAFE);
+                    UNSAFE_FIELD_OFFSET = getMethodHandle(UNSAFE.getClass(), "objectFieldOffset", Field.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_OBJECT = getMethodHandle(UNSAFE.getClass(), "putObject", Object.class, long.class, Object.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_FLOAT = getMethodHandle(UNSAFE.getClass(), "putFloat", Object.class, long.class, float.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_DOUBLE = getMethodHandle(UNSAFE.getClass(), "putDouble", Object.class, long.class, double.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_INT = getMethodHandle(UNSAFE.getClass(), "putInt", Object.class, long.class, int.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_LONG = getMethodHandle(UNSAFE.getClass(), "putLong", Object.class, long.class, long.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_BOOL = getMethodHandle(UNSAFE.getClass(), "putBoolean", Object.class, long.class, boolean.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_BYTE = getMethodHandle(UNSAFE.getClass(), "putByte", Object.class, long.class, byte.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_SHORT = getMethodHandle(UNSAFE.getClass(), "putShort", Object.class, long.class, short.class).bindTo(UNSAFE);
+                    UNSAFE_PUT_CHAR = getMethodHandle(UNSAFE.getClass(), "putChar", Object.class, long.class, char.class).bindTo(UNSAFE);
+                    haveLoadedUnsafeMethods = true;
+                }
+            }
         }
     }
 
@@ -462,6 +478,6 @@ public class ReflectionHelper {
     private static MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
     private static Field MODIFIERS_FIELD;
     private static Unsafe UNSAFE;
-    private static boolean haveLoadedUnsafeMethods = false;
-    private static MethodHandle UNSAFE_FIELD_OFFSET, UNSAFE_PUT_OBJECT, UNSAFE_PUT_FLOAT, UNSAFE_PUT_DOUBLE, UNSAFE_PUT_INT, UNSAFE_PUT_LONG, UNSAFE_PUT_BOOL, UNSAFE_STATIC_FIELD_OFFSET;
+    private static volatile boolean haveLoadedUnsafeMethods = false;
+    private static MethodHandle UNSAFE_FIELD_OFFSET, UNSAFE_PUT_OBJECT, UNSAFE_PUT_FLOAT, UNSAFE_PUT_DOUBLE, UNSAFE_PUT_INT, UNSAFE_PUT_LONG, UNSAFE_PUT_BOOL, UNSAFE_PUT_BYTE, UNSAFE_PUT_SHORT, UNSAFE_PUT_CHAR, UNSAFE_STATIC_FIELD_OFFSET;
 }

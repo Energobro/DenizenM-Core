@@ -422,6 +422,9 @@ public abstract class ScriptEvent implements ContextSource, Cloneable {
                 event.eventData.isEnabled = false;
                 event.destroy();
                 event.eventPaths.clear();
+                event.fastRejectBuckets = null;
+                event.fastRejectOpenPaths = null;
+                event.fastRejectIndexSwitch = null;
             }
             catch (Throwable ex) {
                 Debug.echoError("Failed to unload event '<Y>" + event.getName() + "<W>':");
@@ -639,19 +642,21 @@ public abstract class ScriptEvent implements ContextSource, Cloneable {
     // The default priority is 0.
     // -->
     public void sort() {
-        try {
-            for (ScriptPath path : eventPaths) {
-                String gotten = path.switches.get("priority");
-                path.priority = gotten == null ? 0 : Integer.parseInt(gotten);
+        for (ScriptPath path : eventPaths) {
+            String gotten = path.switches.get("priority");
+            if (gotten == null) {
+                path.priority = 0;
+                continue;
+            }
+            try {
+                path.priority = Integer.parseInt(gotten);
+            }
+            catch (NumberFormatException ex) {
+                Debug.echoError("Failed to parse priority for event '" + path + "': not-a-number priority value! " + ex.getMessage());
+                path.priority = 0;
             }
         }
-        catch (NumberFormatException ex) {
-            Debug.echoError("Failed to sort events: not-a-number priority value! " + ex.getMessage());
-        }
-        eventPaths.sort((scriptPath, t1) -> {
-            int rel = scriptPath.priority - t1.priority;
-            return Integer.compare(rel, 0);
-        });
+        eventPaths.sort((scriptPath, t1) -> Integer.compare(scriptPath.priority, t1.priority));
         buildFastRejectIndex();
     }
 

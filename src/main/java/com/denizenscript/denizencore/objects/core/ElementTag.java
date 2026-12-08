@@ -127,7 +127,7 @@ public class ElementTag implements ObjectTag {
      */
     public static <T extends ObjectTag> T handleNull(String tag, T object, String type, boolean has_fallback) {
         if (object == null) {
-            if (!has_fallback && !TagManager.isStaticParsing) {
+            if (!has_fallback && !TagManager.isStaticParsing()) {
                 Debug.echoError("'" + tag + "' is an invalid " + type + "!");
             }
             return null;
@@ -1381,7 +1381,18 @@ public class ElementTag implements ObjectTag {
         // You should never ever use this tag inside any 'if', 'while', etc. command.
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "and", (attribute, object) -> { // Intentional don't register param to allow short-circuit-eval
-            return new ElementTag(object.asBoolean() && attribute.getParamElement().asBoolean());
+            if (!object.asBoolean()) {
+                return new ElementTag(false);
+            }
+            if (!attribute.hasParam()) {
+                attribute.echoError("The tag 'ElementTag.and' must have input.");
+                return null;
+            }
+            ElementTag param = attribute.getParamElement();
+            if (param == null) {
+                return null;
+            }
+            return new ElementTag(param.asBoolean());
         });
 
         // <--[tag]
@@ -1393,7 +1404,18 @@ public class ElementTag implements ObjectTag {
         // You should never ever use this tag inside any 'if', 'while', etc. command.
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "or", (attribute, object) -> { // Intentional don't register param to allow short-circuit-eval
-            return new ElementTag(object.asBoolean() || attribute.getParamElement().asBoolean());
+            if (object.asBoolean()) {
+                return new ElementTag(true);
+            }
+            if (!attribute.hasParam()) {
+                attribute.echoError("The tag 'ElementTag.or' must have input.");
+                return null;
+            }
+            ElementTag param = attribute.getParamElement();
+            if (param == null) {
+                return null;
+            }
+            return new ElementTag(param.asBoolean());
         });
 
         // <--[tag]
@@ -1460,10 +1482,11 @@ public class ElementTag implements ObjectTag {
         tagProcessor.registerStaticTag(ElementTag.class, ElementTag.class, "char_at", (attribute, object, indexText) -> {
             int index = indexText.asInt();
             String element = object.text();
-            if (Math.abs(index) > element.length() || index == 0) {
+            int len = element.length();
+            if (index == 0 || index > len || index < -len) {
                 return null;
             }
-            return new ElementTag(String.valueOf(element.charAt(index < 0 ? element.length() + index : index - 1)));
+            return new ElementTag(String.valueOf(element.charAt(index < 0 ? len + index : index - 1)));
         });
 
         /////////////////////
@@ -1642,10 +1665,11 @@ public class ElementTag implements ObjectTag {
                     shortelement = object.text();
                     afterdecimal = "";
                 }
-                String intform = Long.valueOf(shortelement.replace("%", "")).toString();
-                String negative = "";
+                String cleanShort = shortelement.replace("%", "");
+                boolean isNegative = cleanShort.startsWith("-");
+                String intform = Long.valueOf(cleanShort).toString();
+                String negative = isNegative ? "-" : "";
                 if (intform.startsWith("-")) {
-                    negative = "-";
                     intform = intform.substring(1);
                 }
                 for (int i = intform.length() - 3; i > 0; i -= 3) {
@@ -1952,8 +1976,13 @@ public class ElementTag implements ObjectTag {
             // by adding a specific symbol to the left side.
             // -->
             if (attribute.startsWith("with", 2) && attribute.hasContext(2)) {
-                with = String.valueOf(attribute.getContext(2).charAt(0));
+                String withText = attribute.getContext(2);
                 attribute.fulfill(1);
+                if (withText == null || withText.isEmpty()) {
+                    attribute.echoError("The tag 'ElementTag.pad_left.with' must have a non-empty input.");
+                    return null;
+                }
+                with = String.valueOf(withText.charAt(0));
             }
             StringBuilder padded = new StringBuilder();
             length -= object.text().length();
@@ -1983,8 +2012,13 @@ public class ElementTag implements ObjectTag {
             // Returns the value of an element extended to reach a minimum specified length by adding a specific symbol to the right side.
             // -->
             if (attribute.startsWith("with", 2) && attribute.hasContext(2)) {
-                with = String.valueOf(attribute.getContext(2).charAt(0));
+                String withText = attribute.getContext(2);
                 attribute.fulfill(1);
+                if (withText == null || withText.isEmpty()) {
+                    attribute.echoError("The tag 'ElementTag.pad_right.with' must have a non-empty input.");
+                    return null;
+                }
+                with = String.valueOf(withText.charAt(0));
             }
             StringBuilder padded = new StringBuilder(object.text());
             while (padded.length() < length) {
@@ -2601,10 +2635,15 @@ public class ElementTag implements ObjectTag {
                     return fastResult;
                 }
             }
-            // BigDecimal is really strange with scale values.
-            BigDecimal tenVal = BigDecimal.valueOf((int) Math.pow(10, to.asInt()));
-            BigDecimal prec = BigDecimal.ONE.setScale(50).divide(tenVal, RoundingMode.HALF_UP);
-            BigDecimal result = object.asBigDecimal().divide(prec, RoundingMode.HALF_UP).setScale(0, RoundingMode.HALF_UP).multiply(prec);
+            long placeVal = to.asLong();
+            if (placeVal < -1000 || placeVal > 1000) {
+                attribute.echoError("Rounding place '" + placeVal + "' is out of range (-1000 to 1000).");
+                return null;
+            }
+            BigDecimal result = object.asBigDecimal().setScale((int) placeVal, RoundingMode.HALF_UP);
+            if (placeVal < 0) {
+                result = result.setScale(0);
+            }
             return new ElementTag(result);
         });
 
@@ -2622,7 +2661,12 @@ public class ElementTag implements ObjectTag {
                 return null;
             }
             BigDecimal prec = precText.asBigDecimal();
-            BigDecimal result = object.asBigDecimal().divide(prec, RoundingMode.HALF_UP).setScale(0, RoundingMode.HALF_UP).multiply(prec);
+            if (prec.signum() == 0) {
+                attribute.echoError("Precision cannot be 0!");
+                return null;
+            }
+            prec = prec.abs();
+            BigDecimal result = object.asBigDecimal().divide(prec, 0, RoundingMode.HALF_UP).multiply(prec);
             return new ElementTag(result);
         });
 
@@ -2639,7 +2683,12 @@ public class ElementTag implements ObjectTag {
                 return null;
             }
             BigDecimal prec = precText.asBigDecimal();
-            BigDecimal result = object.asBigDecimal().divide(prec, RoundingMode.DOWN).setScale(0, RoundingMode.DOWN).multiply(prec);
+            if (prec.signum() == 0) {
+                attribute.echoError("Precision cannot be 0!");
+                return null;
+            }
+            prec = prec.abs();
+            BigDecimal result = object.asBigDecimal().divide(prec, 0, RoundingMode.FLOOR).multiply(prec);
             return new ElementTag(result);
         });
 
@@ -2656,7 +2705,12 @@ public class ElementTag implements ObjectTag {
                 return null;
             }
             BigDecimal prec = precText.asBigDecimal();
-            BigDecimal result = object.asBigDecimal().divide(prec, RoundingMode.UP).setScale(0, RoundingMode.UP).multiply(prec);
+            if (prec.signum() == 0) {
+                attribute.echoError("Precision cannot be 0!");
+                return null;
+            }
+            prec = prec.abs();
+            BigDecimal result = object.asBigDecimal().divide(prec, 0, RoundingMode.CEILING).multiply(prec);
             return new ElementTag(result);
         });
 
@@ -2712,11 +2766,18 @@ public class ElementTag implements ObjectTag {
         // Consider instead <@link tag BinaryTag.decode_integer>
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "hex_to_number", (attribute, object) -> {
-            if (!ArgumentHelper.HEX_MATCHER.isOnlyMatches(object.text())) {
+            String raw = object.text();
+            if (raw.isEmpty() || !ArgumentHelper.HEX_MATCHER.isOnlyMatches(raw)) {
                 attribute.echoError("Element '" + object + "' is not a valid hexadecimal number!");
                 return null;
             }
-            return new ElementTag(Long.parseLong(object.text(), 16));
+            try {
+                return new ElementTag(Long.parseUnsignedLong(raw, 16));
+            }
+            catch (NumberFormatException ex) {
+                attribute.echoError("Element '" + object + "' is out of range for a 64-bit hexadecimal number!");
+                return null;
+            }
         });
 
         // <--[tag]
@@ -2942,7 +3003,11 @@ public class ElementTag implements ObjectTag {
         // Parses the input YAML or JSON text into a MapTag.
         // -->
         tagProcessor.registerStaticTag(MapTag.class, "parse_yaml", (attribute, object) -> {
-            return (MapTag) CoreUtilities.objectToTagForm(YamlConfiguration.load(object.asString(), "the parse_yaml tag input").contents, attribute.context);
+            YamlConfiguration loaded = YamlConfiguration.load(object.asString(), "the parse_yaml tag input");
+            if (loaded == null) {
+                return null;
+            }
+            return (MapTag) CoreUtilities.objectToTagForm(loaded.contents, attribute.context);
         });
 
         // <--[tag]

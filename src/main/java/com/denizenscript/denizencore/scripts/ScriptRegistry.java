@@ -133,18 +133,10 @@ public class ScriptRegistry {
     }
 
     public static <T extends ScriptContainer> T getScriptContainerAs(String name, Class<T> type) {
-        try {
-            ScriptContainer container = scriptContainers.get(CoreUtilities.toLowerCase(name));
-            if (container != null) {
-                return (T) container;
-            }
-            else {
-                return null;
-            }
+        ScriptContainer container = scriptContainers.get(CoreUtilities.toLowerCase(name));
+        if (type.isInstance(container)) {
+            return type.cast(container);
         }
-        catch (Exception e) {
-        }
-
         return null;
     }
 

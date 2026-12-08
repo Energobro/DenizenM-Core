@@ -63,7 +63,7 @@ public class DurationTag implements ObjectTag {
         if (string.contains("-") && !string.startsWith("-") && !string.contains("e-")) {
             String[] split = string.split("-", 2);
             if (split.length == 2) {
-                if (TagManager.isStaticParsing) {
+                if (TagManager.isStaticParsing()) {
                     return null;
                 }
                 DurationTag low = DurationTag.valueOf(split[0], context);
@@ -94,6 +94,9 @@ public class DurationTag implements ObjectTag {
             }
         }
         String numericString = Character.isDigit(string.charAt(string.length() - 1)) ? string : string.substring(0, string.length() - 1);
+        if (!matchesDurationNumber(numericString)) {
+            return null;
+        }
         // Standard DurationTag. Check the type and create new DurationTag object accordingly.
         try {
             double numVal = Double.parseDouble(numericString);
@@ -134,6 +137,62 @@ public class DurationTag implements ObjectTag {
         catch (Exception e) {
             return null;
         }
+    }
+
+    private static boolean matchesDurationNumber(String str) {
+        int len = str.length();
+        if (len == 0) {
+            return false;
+        }
+        int i = 0;
+        char c = str.charAt(0);
+        if (c == '+' || c == '-') {
+            i++;
+            if (i == len) {
+                return false;
+            }
+        }
+        boolean hasMantissaDigit = false;
+        boolean hasDot = false;
+        while (i < len) {
+            c = str.charAt(i);
+            if (c >= '0' && c <= '9') {
+                hasMantissaDigit = true;
+                i++;
+            }
+            else if (c == '.' && !hasDot) {
+                hasDot = true;
+                i++;
+            }
+            else {
+                break;
+            }
+        }
+        if (!hasMantissaDigit) {
+            return false;
+        }
+        if (i == len) {
+            return true;
+        }
+        c = str.charAt(i);
+        if (c != 'e' && c != 'E') {
+            return false;
+        }
+        i++;
+        if (i < len && (str.charAt(i) == '+' || str.charAt(i) == '-')) {
+            i++;
+        }
+        if (i == len) {
+            return false;
+        }
+        while (i < len) {
+            c = str.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+            i++;
+        }
+        return true;
     }
 
     /**
@@ -242,15 +301,14 @@ public class DurationTag implements ObjectTag {
     }
 
     private int round(double d) {
-        double dAbs = Math.abs(d);
-        int i = (int) dAbs;
-        double result = dAbs - i;
-        if (result < 0.5) {
-            return d < 0 ? -i : i;
+        long rounded = Math.round(d);
+        if (rounded > Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
         }
-        else {
-            return d < 0 ? -(i + 1) : i + 1;
+        if (rounded < Integer.MIN_VALUE) {
+            return Integer.MIN_VALUE;
         }
+        return (int) rounded;
     }
 
     /////////////////////
@@ -410,7 +468,7 @@ public class DurationTag implements ObjectTag {
         // Returns this duration minus another.
         // -->
         tagProcessor.registerStaticTag(DurationTag.class, DurationTag.class, "sub", (attribute, object, secondVal) -> {
-            return new DurationTag(object.getTicks() - secondVal.getTicks());
+            return new DurationTag(object.seconds - secondVal.seconds);
         });
 
         // <--[tag]
@@ -420,7 +478,7 @@ public class DurationTag implements ObjectTag {
         // Returns this duration plus another.
         // -->
         tagProcessor.registerStaticTag(DurationTag.class, DurationTag.class, "add", (attribute, object, secondVal) -> {
-            return new DurationTag(object.getTicks() + secondVal.getTicks());
+            return new DurationTag(object.seconds + secondVal.seconds);
         });
 
         // <--[tag]

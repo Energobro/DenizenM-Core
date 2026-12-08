@@ -237,6 +237,7 @@ public class ExCommandHelper {
         for (int i = args.length - 2; i >= 0; i--) {
             if (args[i].equals("-")) {
                 dcmd = DenizenCore.commandRegistry.get(args[i + 1]);
+                break;
             }
         }
         if (dcmd == null) {

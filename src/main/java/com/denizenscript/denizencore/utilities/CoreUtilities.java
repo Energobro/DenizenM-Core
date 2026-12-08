@@ -27,12 +27,14 @@ import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -206,7 +208,7 @@ public class CoreUtilities {
                     }
                 }
                 output.append(str, lineStart, i).append("\n");
-                curLineLen = 0;
+                curLineLen = 1;
                 lineStart = i;
             }
         }
@@ -228,6 +230,9 @@ public class CoreUtilities {
     }
 
     public static String replace(String original, String findMe, String swapMeIn) {
+        if (findMe.isEmpty()) {
+            return original;
+        }
         int firstIndex = original.indexOf(findMe);
         if (firstIndex < 0) {
             return original;
@@ -315,7 +320,10 @@ public class CoreUtilities {
     }
 
     public static String replaceIgnoreCase(String original, String findMe, String swapMeIn) {
-        if (!findMe.isEmpty() && !hasAsciiLetter(findMe)) {
+        if (findMe.isEmpty()) {
+            return original;
+        }
+        if (!hasAsciiLetter(findMe)) {
             return replace(original, findMe, swapMeIn);
         }
         int index = indexOfIgnoreCase(original, findMe, 0);
@@ -340,6 +348,9 @@ public class CoreUtilities {
      * the trailing-empty trim below does not apply to it. That matters for the empty string, which stays a list of one empty entry.
      */
     public static List<String> splitLiteral(String text, String separator, int limit) {
+        if (separator.isEmpty()) {
+            return new ArrayList<>(Arrays.asList(text.split("", limit)));
+        }
         int index = text.indexOf(separator);
         if (index == -1) {
             List<String> single = new ArrayList<>(1);
@@ -365,6 +376,9 @@ public class CoreUtilities {
 
     /** As {@link #splitLiteral}, matching the separator without regard to case. */
     public static List<String> splitIgnoreCase(String text, String separator, int limit) {
+        if (separator.isEmpty()) {
+            return new ArrayList<>(Arrays.asList(text.split("", limit)));
+        }
         int index = indexOfIgnoreCase(text, separator, 0);
         if (index == -1) {
             List<String> single = new ArrayList<>(1);
@@ -493,34 +507,43 @@ public class CoreUtilities {
     }
 
     public static void copyDirectory(Path source, Path destination, HashSet<String> excludeExtensions) throws IOException {
-        Files.walk(source).forEach(file -> {
-            try {
-                if (excludeExtensions != null) {
-                    String name = file.getFileName().toString();
-                    int dot = name.indexOf('.');
-                    if (dot >= 0) {
-                        String ext = toLowerCase(name.substring(dot + 1));
-                        if (excludeExtensions.contains(ext)) {
-                            return;
+        try (Stream<Path> walk = Files.walk(source)) {
+            walk.forEach(file -> {
+                try {
+                    if (excludeExtensions != null) {
+                        String name = file.getFileName().toString();
+                        int dot = name.indexOf('.');
+                        if (dot >= 0) {
+                            String ext = toLowerCase(name.substring(dot + 1));
+                            if (excludeExtensions.contains(ext)) {
+                                return;
+                            }
                         }
                     }
+                    Path destPath = destination.resolve(source.relativize(file));
+                    if (Files.isDirectory(file)) {
+                        Files.createDirectories(destPath);
+                        return;
+                    }
+                    Path parent = destPath.getParent();
+                    if (parent != null) {
+                        Files.createDirectories(parent);
+                    }
+                    if (!DenizenCore.implementation.canReadFile(file.toFile())) {
+                        Debug.echoError("Directory copy excluding read-file '" + file + "' due to security restrictions in config.");
+                    }
+                    else if (!DenizenCore.implementation.canWriteToFile(destPath.toFile())) {
+                        Debug.echoError("Directory copy excluding write-file '" + file + "' due to security restrictions in config.");
+                    }
+                    else {
+                        Files.copy(file, destPath, StandardCopyOption.REPLACE_EXISTING);
+                    }
                 }
-                Path destPath = destination.resolve(source.relativize(file));
-                destPath.getParent().toFile().mkdirs();
-                if (!DenizenCore.implementation.canReadFile(file.toFile())) {
-                    Debug.echoError("Directory copy excluding read-file '" + file + "' due to security restrictions in config.");
+                catch (IOException ex) {
+                    throw new RuntimeException(ex);
                 }
-                else if (!DenizenCore.implementation.canWriteToFile(destPath.toFile())) {
-                    Debug.echoError("Directory copy excluding write-file '" + file + "' due to security restrictions in config.");
-                }
-                else {
-                    Files.copy(file, destPath);
-                }
-            }
-            catch (IOException ex) {
-                throw new RuntimeException(ex);
-            }
-        });
+            });
+        }
     }
 
     /**
@@ -948,8 +971,8 @@ public class CoreUtilities {
         for (int i = 0; i < output.length; i++) {
             char a = str.charAt(i << 1);
             char b = str.charAt((i << 1) + 1);
-            byte valA = (byte) (valueOfHex[a] << 4);
-            byte valB = valueOfHex[b];
+            byte valA = (byte) ((a < 256 ? valueOfHex[a] : 0) << 4);
+            byte valB = b < 256 ? valueOfHex[b] : 0;
             output[i] = (byte) (valA + valB);
         }
         return output;
@@ -966,7 +989,15 @@ public class CoreUtilities {
         return new String(output);
     }
 
+    private static final ConcurrentHashMap<String, Object> fileSaveLocks = new ConcurrentHashMap<>();
+
     public static void journallingFileSave(String filePath, String contents) {
+        synchronized (fileSaveLocks.computeIfAbsent(new File(filePath).getAbsolutePath(), key -> new Object())) {
+            journallingFileSaveLocked(filePath, contents);
+        }
+    }
+
+    private static void journallingFileSaveLocked(String filePath, String contents) {
         File saveToFile = new File(filePath + "~1");
         try {
             saveToFile.getParentFile().mkdirs();

@@ -7,7 +7,6 @@ import com.denizenscript.denizencore.tags.ObjectTagProcessor;
 import com.denizenscript.denizencore.tags.TagContext;
 import com.denizenscript.denizencore.utilities.AsciiMatcher;
 import com.denizenscript.denizencore.utilities.CoreUtilities;
-import com.denizenscript.denizencore.utilities.debugging.Debug;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -276,24 +275,26 @@ public class BinaryTag implements ObjectTag {
         //     - narrate "Everything works!"
         // -->
         tagProcessor.registerStaticTag(BinaryTag.class, "gzip_compress", (attribute, object) -> {
-            return new BinaryTag(compressGzip(object.data));
+            byte[] res = compressGzip(object.data, attribute);
+            return res == null ? null : new BinaryTag(res);
         });
 
         // <--[tag]
         // @attribute <BinaryTag.gzip_decompress>
         // @returns BinaryTag
         // @description
-        // Returns the binary data, compressed via gzip.
+        // Returns the binary data, decompressed via gzip.
         // See also <@link tag BinaryTag.gzip_compress>
         // @example
         // - define data <binary[48454c4c4f20574f524c44]>
         // - define compressed <[data].gzip_compress>
-        // - define decompressed <[data].gzip_decompress>
+        // - define decompressed <[compressed].gzip_decompress>
         // - if <[decompressed].to_hex> == <[data].to_hex>:
         //     - narrate "Everything works!"
         // -->
         tagProcessor.registerStaticTag(BinaryTag.class, "gzip_decompress", (attribute, object) -> {
-            return new BinaryTag(decompressGzip(object.data));
+            byte[] res = decompressGzip(object.data, attribute);
+            return res == null ? null : new BinaryTag(res);
         });
 
         // <--[tag]
@@ -305,29 +306,31 @@ public class BinaryTag implements ObjectTag {
         // @example
         // - define data <binary[48454c4c4f20574f524c44]>
         // - define compressed <[data].zlib_compress>
-        // - define decompressed <[data].zlib_decompress>
+        // - define decompressed <[compressed].zlib_decompress>
         // - if <[decompressed].to_hex> == <[data].to_hex>:
         //     - narrate "Everything works!"
         // -->
         tagProcessor.registerStaticTag(BinaryTag.class, "zlib_compress", (attribute, object) -> {
-            return new BinaryTag(compressZlib(object.data));
+            byte[] res = compressZlib(object.data, attribute);
+            return res == null ? null : new BinaryTag(res);
         });
 
         // <--[tag]
         // @attribute <BinaryTag.zlib_decompress>
         // @returns BinaryTag
         // @description
-        // Returns the binary data, compressed via zlib.
+        // Returns the binary data, decompressed via zlib.
         // See also <@link tag BinaryTag.zlib_compress>
         // @example
         // - define data <binary[48454c4c4f20574f524c44]>
         // - define compressed <[data].zlib_compress>
-        // - define decompressed <[data].zlib_decompress>
+        // - define decompressed <[compressed].zlib_decompress>
         // - if <[decompressed].to_hex> == <[data].to_hex>:
         //     - narrate "Everything works!"
         // -->
         tagProcessor.registerStaticTag(BinaryTag.class, "zlib_decompress", (attribute, object) -> {
-            return new BinaryTag(decompressZlib(object.data));
+            byte[] res = decompressZlib(object.data, attribute);
+            return res == null ? null : new BinaryTag(res);
         });
 
         // <--[tag]
@@ -363,7 +366,7 @@ public class BinaryTag implements ObjectTag {
         // # Narrates "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8".
         // - narrate <element[The quick brown fox jumps over the lazy dog].utf8_encode.hmac[type=HmacSHA256;key=key].to_hex>
         // -->
-        tagProcessor.registerStaticTag(BinaryTag.class, MapTag.class, "hmac", (attribute, object, data) -> {
+        tagProcessor.registerTag(BinaryTag.class, MapTag.class, "hmac", (attribute, object, data) -> {
             try {
                 ElementTag macType = data.getRequiredObjectAs("type", ElementTag.class, attribute);
                 ObjectTag keyObj = data.getRequiredObjectAs("key", ObjectTag.class, attribute);
@@ -372,10 +375,20 @@ public class BinaryTag implements ObjectTag {
                 }
                 byte[] key;
                 if (keyObj.shouldBeType(SecretTag.class)) {
-                    key = ((SecretTag) keyObj).key.getBytes(StandardCharsets.UTF_8);
+                    SecretTag secret = keyObj.asType(SecretTag.class, attribute.context);
+                    if (secret == null || secret.getValue() == null) {
+                        attribute.echoError("Invalid SecretTag key specified for BinaryTag.hmac.");
+                        return null;
+                    }
+                    key = secret.getValue().getBytes(StandardCharsets.UTF_8);
                 }
                 else if (keyObj.shouldBeType(BinaryTag.class)) {
-                    key = ((BinaryTag) keyObj).data;
+                    BinaryTag binKey = keyObj.asType(BinaryTag.class, attribute.context);
+                    if (binKey == null) {
+                        attribute.echoError("Invalid BinaryTag key specified for BinaryTag.hmac.");
+                        return null;
+                    }
+                    key = binKey.data;
                 }
                 else {
                     key = keyObj.toString().getBytes(StandardCharsets.UTF_8);
@@ -418,7 +431,7 @@ public class BinaryTag implements ObjectTag {
         });
     }
 
-    private static byte[] decompressZlib(byte[] data) {
+    private static byte[] decompressZlib(byte[] data, Attribute attribute) {
         try {
             ByteArrayInputStream bytesIn = new ByteArrayInputStream(data);
             InflaterInputStream zlibIn = new InflaterInputStream(bytesIn);
@@ -435,12 +448,12 @@ public class BinaryTag implements ObjectTag {
             return result;
         }
         catch (IOException ex) {
-            Debug.echoError(ex);
+            attribute.echoError(ex);
             return null;
         }
     }
 
-    private static byte[] compressZlib(byte[] data) {
+    private static byte[] compressZlib(byte[] data, Attribute attribute) {
         try {
             ByteArrayOutputStream bytesOut = new ByteArrayOutputStream(data.length);
             DeflaterOutputStream zlibOut = new DeflaterOutputStream(bytesOut);
@@ -452,12 +465,12 @@ public class BinaryTag implements ObjectTag {
             return result;
         }
         catch (IOException ex) {
-            Debug.echoError(ex);
+            attribute.echoError(ex);
             return null;
         }
     }
 
-    private static byte[] decompressGzip(byte[] data) {
+    private static byte[] decompressGzip(byte[] data, Attribute attribute) {
         try {
             ByteArrayInputStream bytesIn = new ByteArrayInputStream(data);
             GZIPInputStream gzipIn = new GZIPInputStream(bytesIn);
@@ -474,12 +487,12 @@ public class BinaryTag implements ObjectTag {
             return result;
         }
         catch (IOException ex) {
-            Debug.echoError(ex);
+            attribute.echoError(ex);
             return null;
         }
     }
 
-    private static byte[] compressGzip(byte[] data) {
+    private static byte[] compressGzip(byte[] data, Attribute attribute) {
         try {
             ByteArrayOutputStream bytesOut = new ByteArrayOutputStream(data.length);
             GZIPOutputStream gzipOut = new GZIPOutputStream(bytesOut);
@@ -491,7 +504,7 @@ public class BinaryTag implements ObjectTag {
             return result;
         }
         catch (IOException ex) {
-            Debug.echoError(ex);
+            attribute.echoError(ex);
             return null;
         }
     }

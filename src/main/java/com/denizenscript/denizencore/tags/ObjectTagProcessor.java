@@ -136,12 +136,12 @@ public class ObjectTagProcessor<T extends ObjectTag> {
                 return null;
             }
             ObjectTag param = attribute.getParamObject();
-            if (TagManager.isStaticParsing && paramObjType != null && !paramObjType.canConvertStatic) {
+            if (TagManager.isStaticParsing() && paramObjType != null && !paramObjType.canConvertStatic) {
                 return null;
             }
             P result = param.asType(paramType, attribute.context);
             if (result == null) {
-                if (!TagManager.isStaticParsing) {
+                if (!TagManager.isStaticParsing()) {
                     attribute.echoError("Tag '<Y>" + name + "<W>' requires input of type '<Y>" + DebugInternals.getClassNameOpti(paramType) + "<W>' but received input '<LR>" + param + "<W>'.");
                 }
                 return null;

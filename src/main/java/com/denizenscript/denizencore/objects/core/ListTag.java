@@ -107,13 +107,13 @@ public class ListTag implements List<String>, ObjectTag {
 
     @Override
     public boolean removeAll(Collection<?> c) {
-        boolean allGone = true;
+        boolean modified = false;
         for (Object obj : c) {
-            if (!remove(obj)) {
-                allGone = false;
+            while (remove(obj)) {
+                modified = true;
             }
         }
-        return allGone;
+        return modified;
     }
 
     @Override
@@ -162,6 +162,8 @@ public class ListTag implements List<String>, ObjectTag {
 
         int index;
 
+        int lastRet = -1;
+
         public ListTagStringIterator(ListTag list, int index) {
             this.list = list;
             this.index = index;
@@ -174,7 +176,12 @@ public class ListTag implements List<String>, ObjectTag {
 
         @Override
         public String next() {
-            return list.get(index++);
+            if (index >= list.size()) {
+                throw new NoSuchElementException();
+            }
+            String val = list.get(index);
+            lastRet = index++;
+            return val;
         }
 
         @Override
@@ -184,7 +191,14 @@ public class ListTag implements List<String>, ObjectTag {
 
         @Override
         public String previous() {
-            return list.get(--index);
+            if (index <= 0) {
+                throw new NoSuchElementException();
+            }
+            int prev = index - 1;
+            String val = list.get(prev);
+            index = prev;
+            lastRet = prev;
+            return val;
         }
 
         @Override
@@ -199,17 +213,28 @@ public class ListTag implements List<String>, ObjectTag {
 
         @Override
         public void remove() {
-            list.remove(index--);
+            if (lastRet < 0) {
+                throw new IllegalStateException();
+            }
+            list.remove(lastRet);
+            if (lastRet < index) {
+                index--;
+            }
+            lastRet = -1;
         }
 
         @Override
         public void set(String s) {
-            list.set(index, s);
+            if (lastRet < 0) {
+                throw new IllegalStateException();
+            }
+            list.set(lastRet, s);
         }
 
         @Override
         public void add(String s) {
             list.add(index++, s);
+            lastRet = -1;
         }
     }
 
@@ -924,6 +949,10 @@ public class ListTag implements List<String>, ObjectTag {
         // - narrate <list[one/alpha|two/beta].get_sub_items[1]>
         // -->
         tagProcessor.registerTag(ListTag.class, "get_sub_items", (attribute, object) -> { // non-static due to hacked sub-tag
+            if (!attribute.hasParam()) {
+                attribute.echoError("The tag 'ListTag.get_sub_items' must have input.");
+                return null;
+            }
             int index = -1;
             if (ArgumentHelper.matchesInteger(attribute.getParam())) {
                 index = attribute.getIntParam() - 1;
@@ -1373,7 +1402,7 @@ public class ListTag implements List<String>, ObjectTag {
             ListTag copy = new ListTag(object);
             String toRemove = CoreUtilities.toLowerCase(val.toString());
             for (int i = 0; i < copy.size(); i++) {
-                if (toRemove.contains(CoreUtilities.toLowerCase(copy.get(i)))) {
+                if (toRemove.equals(CoreUtilities.toLowerCase(copy.get(i)))) {
                     copy.removeObject(i--);
                 }
             }
@@ -1848,7 +1877,7 @@ public class ListTag implements List<String>, ObjectTag {
         // @description
         // Returns how many times a value in the list matches the matcher,
         // using the system behind <@link language Advanced Object Matching>,
-        // For example: a list of "one|two|three" .count[t*] returns 2.
+        // For example: a list of "one|two|three" .count_matches[t*] returns 2.
         // @Example
         // # Narrates "2"
         // - narrate <list[one|two|two|three].count_matches[t*]>
@@ -1896,16 +1925,21 @@ public class ListTag implements List<String>, ObjectTag {
                 return new ElementTag(0);
             }
             BigDecimal sum = BigDecimal.ZERO;
+            int count = 0;
             for (String entry : object) {
                 if (ArgumentHelper.matchesDouble(entry)) {
                     sum = sum.add(new ElementTag(entry).asBigDecimal());
+                    count++;
                 }
             }
+            if (count == 0) {
+                return new ElementTag(0);
+            }
             try {
-                return new ElementTag(sum.divide(new BigDecimal(object.size()), 64, RoundingMode.HALF_UP));
+                return new ElementTag(sum.divide(new BigDecimal(count), 64, RoundingMode.HALF_UP));
             }
             catch (Throwable e) {
-                return new ElementTag(sum.doubleValue() / object.size());
+                return new ElementTag(sum.doubleValue() / count);
             }
         });
 
@@ -2071,7 +2105,7 @@ public class ListTag implements List<String>, ObjectTag {
         // Returns the last element in the list.
         // If the list is empty, returns null instead.
         // Effectively equivalent to .get[<[list].size>]
-        // Optionally, specify a number of entries to get, which will return the # first entries, equivalent to .get[<[size].sub[#]>].to[last]
+        // Optionally, specify a number of entries to get, which will return the # last entries, equivalent to .get[<[size].sub[#].add[1]>].to[last]
         // @Example
         // # Narrates "three"
         // - narrate <list[one|two|three].last>
@@ -2158,6 +2192,9 @@ public class ListTag implements List<String>, ObjectTag {
                     ObjectTag obj = object.getObject(i);
                     if (tag != null) {
                         obj = CoreUtilities.autoAttribTyped(obj, new Attribute(subAttribute, attribute.getScriptEntry(), attribute.context));
+                    }
+                    if (obj == null) {
+                        continue;
                     }
                     String str = obj.toString();
                     if (ArgumentHelper.matchesDouble(str)) {
@@ -2260,6 +2297,9 @@ public class ListTag implements List<String>, ObjectTag {
                     if (tag != null) {
                         obj = CoreUtilities.autoAttribTyped(obj, new Attribute(subAttribute, attribute.getScriptEntry(), attribute.context));
                     }
+                    if (obj == null) {
+                        continue;
+                    }
                     String str = obj.toString();
                     if (ArgumentHelper.matchesDouble(str)) {
                         BigDecimal val = new ElementTag(str).asBigDecimal();
@@ -2291,6 +2331,9 @@ public class ListTag implements List<String>, ObjectTag {
                 if (tag != null) {
                     obj = CoreUtilities.autoAttribTyped(obj, new Attribute(subAttribute, attribute.getScriptEntry(), attribute.context));
                 }
+                if (obj == null) {
+                    continue;
+                }
                 String str = obj.toString();
                 if (ArgumentHelper.matchesDouble(str)) {
                     BigDecimal val = new ElementTag(str).asBigDecimal();
@@ -2314,18 +2357,7 @@ public class ListTag implements List<String>, ObjectTag {
         // -->
         tagProcessor.registerStaticTag(ListTag.class, "numerical", (attribute, object) -> {
             ListTag sortable = new ListTag(object);
-            sortable.objectForms.sort((o1, o2) -> {
-                double value = o1.asElement().asDouble() - o2.asElement().asDouble();
-                if (value == 0) {
-                    return 0;
-                }
-                else if (value > 0) {
-                    return 1;
-                }
-                else {
-                    return -1;
-                }
-            });
+            sortable.objectForms.sort((o1, o2) -> Double.compare(o1.asElement().asDouble(), o2.asElement().asDouble()));
             return new ListTag(sortable);
         });
 
@@ -2423,22 +2455,16 @@ public class ListTag implements List<String>, ObjectTag {
                 newlist.objectForms.sort((o1, o2) -> {
                     ObjectTag or1 = CoreUtilities.autoAttribTyped(o1, new Attribute(subAttribute, attribute.getScriptEntry(), attribute.context));
                     ObjectTag or2 = CoreUtilities.autoAttribTyped(o2, new Attribute(subAttribute, attribute.getScriptEntry(), attribute.context));
+                    if (or1 == null || or2 == null) {
+                        return or1 == or2 ? 0 : (or1 == null ? 1 : -1);
+                    }
                     try {
                         double r1 = Double.parseDouble(or1.toString());
                         double r2 = Double.parseDouble(or2.toString());
-                        double value = r1 - r2;
-                        if (value == 0) {
-                            return 0;
-                        }
-                        else if (value > 0) {
-                            return 1;
-                        }
-                        else {
-                            return -1;
-                        }
+                        return Double.compare(r1, r2);
                     }
                     catch (NumberFormatException ex) {
-                        attribute.echoError("Invalid non-numerical input to sort_by_number tag: " + or1 + ", " + or2.toString());
+                        attribute.echoError("Invalid non-numerical input to sort_by_number tag: " + or1 + ", " + or2);
                         return 0;
                     }
                 });
@@ -2466,10 +2492,9 @@ public class ListTag implements List<String>, ObjectTag {
         // -->
         tagProcessor.registerTag(ListTag.class, ScriptTag.class, "sort", (attribute, object, procScript) -> {
             ListTag obj = new ListTag(object);
-            final ProcedureScriptContainer script = (ProcedureScriptContainer) procScript.getContainer();
-            if (script == null) {
+            if (!(procScript.getContainer() instanceof ProcedureScriptContainer script)) {
                 attribute.echoError("'" + attribute.getParam() + "' is not a valid procedure script!");
-                return obj;
+                return null;
             }
             final ScriptEntry entry = attribute.getScriptEntry();
             // <--[tag]
@@ -2479,9 +2504,12 @@ public class ListTag implements List<String>, ObjectTag {
             // Sort a list, with context. See <@link tag ListTag.sort> for general sort details.
             // -->
             ListTag context = new ListTag();
-            if (attribute.startsWith("context", 2)) {
+            if (attribute.startsWith("context", 2) && attribute.hasContext(2)) {
                 attribute.fulfill(1);
-                context = attribute.paramAsType(ListTag.class);
+                ListTag parsedContext = attribute.paramAsType(ListTag.class);
+                if (parsedContext != null) {
+                    context = parsedContext;
+                }
             }
             final ListTag context_send = context;
             try {
@@ -2533,6 +2561,10 @@ public class ListTag implements List<String>, ObjectTag {
         // - narrate <list[1|2|3|4|5].filter[is_more_than[3]]>
         // -->
         tagProcessor.registerTag(ListTag.class, "filter", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                attribute.echoError("The tag 'ListTag.filter' must have input.");
+                return null;
+            }
             String tag = attribute.getRawParam();
             boolean defaultValue = tag.endsWith("||true");
             if (defaultValue) {
@@ -2578,6 +2610,10 @@ public class ListTag implements List<String>, ObjectTag {
         // - narrate <list[one|two].parse[to_uppercase]>
         // -->
         tagProcessor.registerTag(ListTag.class, "parse", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                attribute.echoError("The tag 'ListTag.parse' must have input.");
+                return null;
+            }
             ListTag newlist = new ListTag();
             String tag = attribute.getRawParam();
             String defaultValue = "null";
@@ -2905,7 +2941,14 @@ public class ListTag implements List<String>, ObjectTag {
         // -->
         tagProcessor.registerTag(ObjectTag.class, "random", (attribute, object) -> {
             if (attribute.hasParam()) {
-                int count = Integer.parseInt(attribute.getParam());
+                int count;
+                try {
+                    count = Integer.parseInt(attribute.getParam());
+                }
+                catch (NumberFormatException ex) {
+                    attribute.echoError("Invalid 'random' count '" + attribute.getParam() + "': must be a valid integer.");
+                    return null;
+                }
                 if (count < 0) {
                     attribute.echoError("Invalid 'random' count, cannot be negative.");
                     return null;
@@ -2971,16 +3014,16 @@ public class ListTag implements List<String>, ObjectTag {
             Debug.log("ListTag alternate attribute " + attrLow);
         }
         if (ArgumentHelper.matchesInteger(attrLow)) {
-            int index = Integer.parseInt(attrLow);
-            if (index != 0) {
-                attribute.fulfill(1);
-                if (index < 1 || index > size()) {
+            long parsedIndex = Long.parseLong(attrLow);
+            if (parsedIndex != 0) {
+                if (parsedIndex < 1 || parsedIndex > size()) {
                     if (!attribute.hasAlternative()) {
-                        Debug.echoError("ListTag index " + index + " is out of range");
+                        Debug.echoError("ListTag index " + parsedIndex + " is out of range");
                     }
                     return null;
                 }
-                return getObject(index - 1);
+                attribute.fulfill(1);
+                return CoreUtilities.autoAttribTyped(getObject((int) parsedIndex - 1), attribute);
             }
         }
         return null;

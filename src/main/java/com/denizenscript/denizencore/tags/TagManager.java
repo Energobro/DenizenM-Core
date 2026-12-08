@@ -33,6 +33,21 @@ public class TagManager {
     /** If true: a static tag parsing is occurring. Tags should return null if non-static output. */
     public static boolean isStaticParsing = false;
 
+    private static final ThreadLocal<Boolean> offMainStaticParsing = ThreadLocal.withInitial(() -> false);
+
+    public static boolean isStaticParsing() {
+        return DenizenCore.isMainThread() ? isStaticParsing : offMainStaticParsing.get();
+    }
+
+    public static void setStaticParsing(boolean value) {
+        if (DenizenCore.isMainThread()) {
+            isStaticParsing = value;
+        }
+        else {
+            offMainStaticParsing.set(value);
+        }
+    }
+
     public static void registerCoreTags() {
         // Objects
         new ListTagBase();
@@ -119,7 +134,7 @@ public class TagManager {
             ObjectTag param = attribute.getParamObject();
             P result = param.asType(paramType, attribute.context);
             if (result == null) {
-                if (!TagManager.isStaticParsing) {
+                if (!TagManager.isStaticParsing()) {
                     attribute.echoError("Tag '<Y>" + name + "<W>' requires input of type '<Y>" + DebugInternals.getClassNameOpti(paramType) + "<W>' but received input '<LR>" + param + "<W>'.");
                 }
                 return null;

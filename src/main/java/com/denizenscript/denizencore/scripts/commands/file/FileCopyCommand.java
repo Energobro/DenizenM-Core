@@ -13,6 +13,8 @@ import com.denizenscript.denizencore.scripts.ScriptEntry;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 public class FileCopyCommand extends AbstractCommand implements Holdable {
 
@@ -82,13 +84,14 @@ public class FileCopyCommand extends AbstractCommand implements Holdable {
             scriptEntry.setFinished(true);
             return;
         }
-        if (!DenizenCore.implementation.canWriteToFile(d)) {
+        File targetFile = (!o.isDirectory() && disdir) ? new File(d, o.getName()) : d;
+        if (!DenizenCore.implementation.canWriteToFile(d) || (targetFile != d && !DenizenCore.implementation.canWriteToFile(targetFile))) {
             Debug.echoError("Cannot write to that file path due to security settings in Denizen/config.yml.");
             scriptEntry.saveObject("success", new ElementTag("false"));
             scriptEntry.setFinished(true);
             return;
         }
-        if (dexists && !disdir && !overwrite) {
+        if (((dexists && !disdir) || (targetFile != d && targetFile.exists())) && !overwrite) {
             Debug.echoDebug(scriptEntry, "File copy ignored, destination file already exists!");
             scriptEntry.saveObject("success", new ElementTag("false"));
             scriptEntry.setFinished(true);
@@ -109,7 +112,13 @@ public class FileCopyCommand extends AbstractCommand implements Holdable {
                     CoreUtilities.copyDirectory(o, d, null);
                 }
                 else {
-                    Files.copy(o.toPath(), (disdir ? d.toPath().resolve(o.toPath().getFileName()) : d.toPath()));
+                    Path targetPath = disdir ? d.toPath().resolve(o.toPath().getFileName()) : d.toPath();
+                    if (overwrite) {
+                        Files.copy(o.toPath(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    else {
+                        Files.copy(o.toPath(), targetPath);
+                    }
                 }
                 scriptEntry.saveObject("success", new ElementTag("true"));
                 scriptEntry.setFinished(true);

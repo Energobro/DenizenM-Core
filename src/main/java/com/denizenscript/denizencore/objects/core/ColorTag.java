@@ -113,7 +113,7 @@ public class ColorTag implements ObjectTag {
             string = string.substring("co@".length());
         }
         if (string.equals("random")) {
-            if (TagManager.isStaticParsing) {
+            if (TagManager.isStaticParsing()) {
                 return null;
             }
             return new ColorTag(CoreUtilities.getRandom().nextInt(256),
@@ -152,10 +152,19 @@ public class ColorTag implements ObjectTag {
                 }
                 return null;
             }
-            int red = Integer.parseInt(split.get(0));
-            int green = Integer.parseInt(split.get(1));
-            int blue = Integer.parseInt(split.get(2));
-            int alpha = split.size() == 4 ? Integer.parseInt(split.get(3)) : 255;
+            int red, green, blue, alpha;
+            try {
+                red = Integer.parseInt(split.get(0));
+                green = Integer.parseInt(split.get(1));
+                blue = Integer.parseInt(split.get(2));
+                alpha = split.size() == 4 ? Integer.parseInt(split.get(3)) : 255;
+            }
+            catch (NumberFormatException ex) {
+                if (context == null || context.showErrors()) {
+                    Debug.echoError("Cannot construct ColorTag - values out of range, must be between 0 and 255.");
+                }
+                return null;
+            }
             if (red < 0 || red > 255 || green < 0 || green > 255 || blue < 0 || blue > 255 || alpha < 0 || alpha > 255) {
                 if (context == null || context.showErrors()) {
                     Debug.echoError("Cannot construct ColorTag - values out of range, must be between 0 and 255.");
@@ -254,7 +263,7 @@ public class ColorTag implements ObjectTag {
 
     @Override
     public int hashCode() {
-        return red + green << 8 + blue << 16 + alpha << 24;
+        return red | (green << 8) | (blue << 16) | (alpha << 24);
     }
 
     @Override
@@ -451,8 +460,16 @@ public class ColorTag implements ObjectTag {
         // - narrate "<&color[<color[fuchsia].with_red[150]>]>This is fuchsia with a different red value!"
         // -->
         tagProcessor.registerStaticTag(ColorTag.class, "with_red", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                return null;
+            }
+            int val = attribute.getIntParam();
+            if (val < 0 || val > 255) {
+                attribute.echoError("Color red value must be between 0 and 255.");
+                return null;
+            }
             ColorTag result = new ColorTag(object);
-            result.red = attribute.getIntParam();
+            result.red = val;
             return result;
         });
 
@@ -466,8 +483,16 @@ public class ColorTag implements ObjectTag {
         // - narrate "<&color[<color[fuchsia].with_green[150]>]>This is fuchsia with a different green value!"
         // -->
         tagProcessor.registerStaticTag(ColorTag.class, "with_green", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                return null;
+            }
+            int val = attribute.getIntParam();
+            if (val < 0 || val > 255) {
+                attribute.echoError("Color green value must be between 0 and 255.");
+                return null;
+            }
             ColorTag result = new ColorTag(object);
-            result.green = attribute.getIntParam();
+            result.green = val;
             return result;
         });
 
@@ -481,8 +506,16 @@ public class ColorTag implements ObjectTag {
         // - narrate "<&color[<color[fuchsia].with_blue[150]>]>This is fuchsia with a different blue value!"
         // -->
         tagProcessor.registerStaticTag(ColorTag.class, "with_blue", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                return null;
+            }
+            int val = attribute.getIntParam();
+            if (val < 0 || val > 255) {
+                attribute.echoError("Color blue value must be between 0 and 255.");
+                return null;
+            }
             ColorTag result = new ColorTag(object);
-            result.blue = attribute.getIntParam();
+            result.blue = val;
             return result;
         });
 
@@ -492,11 +525,19 @@ public class ColorTag implements ObjectTag {
         // @description
         // Returns a copy of this color object with a different alpha value (0 to 255).
         // @example
-        // # Narrates "213,255,255,150".
+        // # Narrates "255,0,255,150".
         // - narrate <color[fuchsia].with_alpha[150].rgba>
         // -->
         tagProcessor.registerStaticTag(ColorTag.class, "with_alpha", (attribute, object) -> {
-            ColorTag result = new ColorTag(object.red, object.green, object.blue, attribute.getIntParam());
+            if (!attribute.hasParam()) {
+                return null;
+            }
+            int val = attribute.getIntParam();
+            if (val < 0 || val > 255) {
+                attribute.echoError("Color alpha value must be between 0 and 255.");
+                return null;
+            }
+            ColorTag result = new ColorTag(object.red, object.green, object.blue, val);
             result.alphaSpecified = true;
             return result;
         });
@@ -511,9 +552,15 @@ public class ColorTag implements ObjectTag {
         // - narrate "<&color[<color[fuchsia].with_hue[150]>]>This is fuchsia with a different hue!"
         // -->
         tagProcessor.registerStaticTag(ColorTag.class, "with_hue", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                return null;
+            }
             int[] HSB = object.toHSB();
             HSB[0] = attribute.getIntParam();
-            return fromHSB(HSB);
+            ColorTag result = fromHSB(HSB);
+            result.alpha = object.alpha;
+            result.alphaSpecified = object.alphaSpecified;
+            return result;
         });
 
         // <--[tag]
@@ -526,9 +573,15 @@ public class ColorTag implements ObjectTag {
         // - narrate "<&color[<color[fuchsia].with_saturation[150]>]>This is fuchsia with a different saturation!"
         // -->
         tagProcessor.registerStaticTag(ColorTag.class, "with_saturation", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                return null;
+            }
             int[] HSB = object.toHSB();
             HSB[1] = attribute.getIntParam();
-            return fromHSB(HSB);
+            ColorTag result = fromHSB(HSB);
+            result.alpha = object.alpha;
+            result.alphaSpecified = object.alphaSpecified;
+            return result;
         });
 
         // <--[tag]
@@ -541,9 +594,15 @@ public class ColorTag implements ObjectTag {
         // - narrate "<&color[<color[fuchsia].with_brightness[150]>]>This is fuchsia with a different brightness!"
         // -->
         tagProcessor.registerStaticTag(ColorTag.class, "with_brightness", (attribute, object) -> {
+            if (!attribute.hasParam()) {
+                return null;
+            }
             int[] HSB = object.toHSB();
             HSB[2] = attribute.getIntParam();
-            return fromHSB(HSB);
+            ColorTag result = fromHSB(HSB);
+            result.alpha = object.alpha;
+            result.alphaSpecified = object.alphaSpecified;
+            return result;
         });
 
         // <--[tag]

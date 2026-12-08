@@ -27,7 +27,6 @@ import com.denizenscript.denizencore.utilities.text.StringHolder;
 import org.json.JSONObject;
 
 import java.io.*;
-import java.net.URLDecoder;
 import java.nio.charset.Charset;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -299,15 +298,12 @@ public class YamlCommand extends AbstractCommand implements Holdable {
                 }
                 YamlConfiguration[] runnableConfigs = new YamlConfiguration[1];
                 Runnable onLoadCompleted = () -> {
-                    yamlDocuments.remove(id);
                     yamlDocuments.put(id, runnableConfigs[0]);
                     scriptEntry.setFinished(true);
                 };
                 Runnable loadRunnable = () -> {
-                    try {
-                        FileInputStream fis = new FileInputStream(file);
+                    try (FileInputStream fis = new FileInputStream(file)) {
                         String str = ScriptHelper.convertStreamToString(fis);
-                        fis.close();
                         runnableConfigs[0] = YamlConfiguration.load(str, rawFormat == null || !rawFormat.asBoolean(), sourceDescription(scriptEntry, "yaml file '" + filename.asString() + "'"));
                         if (runnableConfigs[0] == null) {
                             runnableConfigs[0] = new YamlConfiguration();
@@ -319,6 +315,7 @@ public class YamlCommand extends AbstractCommand implements Holdable {
                     }
                     catch (Exception e) {
                         Debug.echoError("Failed to load yaml file: " + e);
+                        scriptEntry.setFinished(true);
                     }
                 };
                 if (scriptEntry.shouldWaitFor()) {
@@ -330,46 +327,40 @@ public class YamlCommand extends AbstractCommand implements Holdable {
                 break;
             case LOADTEXT:
                 String str = rawText.asString();
-                YamlConfiguration config = YamlConfiguration.load(str, sourceDescription(scriptEntry, "yaml loadtext for id '" + id + "'"));
+                YamlConfiguration config = YamlConfiguration.load(str, rawFormat == null || !rawFormat.asBoolean(), sourceDescription(scriptEntry, "yaml loadtext for id '" + id + "'"));
                 if (config == null) {
                     // Text that parses to nothing (empty, or not valid yaml) gives null here. The LOAD case above has always guarded this;
                     // this one did not, and quietly stored the null - which the document map can no longer hold now that it is concurrent.
                     config = new YamlConfiguration();
                 }
-                yamlDocuments.remove(id);
                 yamlDocuments.put(id, config);
                 scriptEntry.setFinished(true);
                 break;
             case UNLOAD:
-                if (yamlDocuments.containsKey(id)) {
-                    yamlDocuments.remove(id);
-                }
-                else {
+                if (yamlDocuments.remove(id) == null) {
                     Debug.echoError("Unknown YAML ID '" + id + "'");
                 }
                 break;
-            case SAVE:
-                if (yamlDocuments.containsKey(id)) {
+            case SAVE: {
+                YamlConfiguration yaml = yamlDocuments.get(id);
+                if (yaml != null) {
                     try {
+                        File fileObj = new File(DenizenCore.implementation.
+                                getDataFolder().getAbsolutePath() + "/" + filename.asString());
                         if (!CoreConfiguration.allowStrangeFileSaves) {
-                            File fileObj = new File(DenizenCore.implementation.
-                                    getDataFolder().getAbsolutePath() + "/" + filename.asString());
-                            String directory = URLDecoder.decode(System.getProperty("user.dir"));
-                            if (!fileObj.getCanonicalPath().startsWith(directory)) {
+                            File baseDir = new File(System.getProperty("user.dir"));
+                            if (!fileObj.getCanonicalFile().toPath().startsWith(baseDir.getCanonicalFile().toPath())) {
                                 Debug.echoError("Outside-the-main-folder YAML saves disabled by administrator.");
                                 scriptEntry.setFinished(true);
                                 return;
                             }
                         }
-                        File fileObj = new File(DenizenCore.implementation.
-                                getDataFolder().getAbsolutePath() + "/" + filename.asString());
                         if (!DenizenCore.implementation.canWriteToFile(fileObj)) {
                             Debug.echoError("Cannot write to that file path due to security settings in Denizen/config.yml.");
                             scriptEntry.setFinished(true);
                             return;
                         }
                         fileObj.getParentFile().mkdirs();
-                        YamlConfiguration yaml = yamlDocuments.get(id);
                         String outp = yaml.saveToString(false);
                         yaml.setDirty(false);
                         Runnable saveRunnable = () -> {
@@ -400,6 +391,7 @@ public class YamlCommand extends AbstractCommand implements Holdable {
                     }
                     catch (IOException e) {
                         Debug.echoError(e);
+                        scriptEntry.setFinished(true);
                     }
                 }
                 else {
@@ -407,16 +399,17 @@ public class YamlCommand extends AbstractCommand implements Holdable {
                     scriptEntry.setFinished(true);
                 }
                 break;
+            }
             case COPYKEY: {
-                if (!yamlDocuments.containsKey(id)) {
+                YamlConfiguration yaml = yamlDocuments.get(id);
+                if (yaml == null) {
                     break;
                 }
-                YamlConfiguration yaml = yamlDocuments.get(id);
                 YamlConfiguration destYaml = yaml;
                 if (toId != null) {
                     destYaml = getYaml(toId.toString());
                     if (destYaml == null) {
-                        Debug.echoError("Unknown YAML TO-ID '" + id + "'");
+                        Debug.echoError("Unknown YAML TO-ID '" + toId + "'");
                         break;
                     }
                 }
@@ -429,13 +422,13 @@ public class YamlCommand extends AbstractCommand implements Holdable {
                 destYaml.set(value.toString(), newSection);
                 break;
             }
-            case SET:
-                if (yamlDocuments.containsKey(id)) {
+            case SET: {
+                YamlConfiguration yaml = yamlDocuments.get(id);
+                if (yaml != null) {
                     if (dataAction == null) {
                         Debug.echoError("Must specify a data action to associate with SET action.");
                         return;
                     }
-                    YamlConfiguration yaml = yamlDocuments.get(id);
 
                     int index = dataAction.index - 1;
 
@@ -577,8 +570,8 @@ public class YamlCommand extends AbstractCommand implements Holdable {
                     Debug.echoError("Unknown YAML ID '" + id + "'");
                 }
                 break;
+            }
             case CREATE:
-                yamlDocuments.remove(id);
                 yamlConfiguration = new YamlConfiguration();
                 yamlDocuments.put(id, yamlConfiguration);
                 break;
@@ -637,14 +630,14 @@ public class YamlCommand extends AbstractCommand implements Holdable {
         }
         else {
             List<String> list = yaml.getStringList(key);
+            if (list == null || list.isEmpty()) {
+                return "";
+            }
             if (index < 0) {
                 index = 0;
             }
-            if (index > list.size()) {
+            if (index >= list.size()) {
                 index = list.size() - 1;
-            }
-            if (list.isEmpty()) {
-                return "";
             }
             return list.get(index);
         }
@@ -768,7 +761,7 @@ public class YamlCommand extends AbstractCommand implements Holdable {
 
         // <--[tag]
         // @attribute <yaml[<id>].parsed_key[<path>]>
-        // @returns ElementTag
+        // @returns ObjectTag
         // @description
         // Returns the value from a data key on the YAML document as an ElementTag, ListTag, or MapTag.
         // Will automatically parse any tags contained within the value of the key, preserving key data structure
@@ -873,7 +866,7 @@ public class YamlCommand extends AbstractCommand implements Holdable {
         // @attribute <yaml[<id>].to_json>
         // @returns ElementTag
         // @description
-        // Converts the YAML container to a JSON array.
+        // Converts the YAML container to a JSON object.
         // -->
         if (attribute.startsWith("to_json")) {
             return new ElementTag(new JSONObject(yaml.getMap()).toString());

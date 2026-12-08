@@ -133,16 +133,16 @@ public class CustomObjectTag implements ObjectTag, Adjustable {
             return CoreUtilities.autoAttribTyped(res, attribute.fulfill(1));
         }
         String taggo = attribute.getAttributeWithoutParam(1);
-        if (container.containsScriptSection("tags." + taggo)) {
+        if (container.hasTagScript(taggo)) {
             ListTag outcomes = container.runTagScript(taggo, attribute.getParamObject(), this,
                     attribute.getScriptEntry() != null ? attribute.getScriptEntry().entryData :
                             DenizenCore.implementation.getEmptyScriptEntryData());
-            if (outcomes == null) {
+            if (outcomes == null || outcomes.isEmpty()) {
                 return null;
             }
             return CoreUtilities.autoAttribTyped(outcomes.getObject(0), attribute.fulfill(1));
         }
-        return tagProcessor.getObjectAttribute(this, attribute);
+        return null;
     }
 
     @Override
@@ -155,15 +155,20 @@ public class CustomObjectTag implements ObjectTag, Adjustable {
         String name = CoreUtilities.toLowerCase(mechanism.getName());
         if (!mechanism.hasValue()) {
             vars.remove(name);
+            mechanism.fulfill();
             return;
         }
         ObjectTag value = mechanism.getValue();
-        if (container.containsScriptSection("mechanisms." + name)) {
+        if (container.hasMechScript(name)) {
             ListTag outcomes = container.runMechScript(name, this, value);
-            if (outcomes == null) {
+            if (outcomes == null || outcomes.isEmpty()) {
                 return;
             }
-            CustomObjectTag co = CustomObjectTag.getFor(outcomes.getObject(0), null);
+            CustomObjectTag co = CustomObjectTag.getFor(outcomes.getObject(0), mechanism.context);
+            if (co == null) {
+                mechanism.echoError("Custom mechanism '" + name + "' did not determine a valid CustomObjectTag.");
+                return;
+            }
             container = co.container;
             vars = co.vars;
         }

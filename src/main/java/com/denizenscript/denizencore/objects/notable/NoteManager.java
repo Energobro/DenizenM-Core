@@ -59,24 +59,35 @@ public class NoteManager {
 
     public static Notable remove(String id) {
         id = CoreUtilities.toLowerCase(id);
-        Notable obj = nameToObject.get(id);
+        Notable obj = nameToObject.remove(id);
         if (obj == null) {
             return null;
         }
-        nameToObject.remove(id);
-        objectToName.remove(obj);
-        notesByType.get(obj.getClass()).remove(obj);
+        objectToName.remove(obj, id);
+        if (!objectToName.containsKey(obj)) {
+            notesByType.get(obj.getClass()).remove(obj);
+        }
         return obj;
     }
 
     public static void remove(Notable obj) {
         String id = objectToName.get(obj);
         // A note that was never saved has no id - and unlike HashMap, the concurrent map these live in rejects a null key outright.
-        if (id != null) {
-            nameToObject.remove(id);
+        if (id != null && nameToObject.get(id) == obj) {
+            nameToObject.remove(id, obj);
+            objectToName.remove(obj, id);
+            notesByType.get(obj.getClass()).remove(obj);
+            return;
         }
-        objectToName.remove(obj);
-        notesByType.get(obj.getClass()).remove(obj);
+        for (Map.Entry<String, Notable> entry : nameToObject.entrySet()) {
+            if (entry.getValue() == obj) {
+                nameToObject.remove(entry.getKey(), obj);
+                objectToName.remove(obj, entry.getKey());
+            }
+        }
+        if (!objectToName.containsKey(obj)) {
+            notesByType.get(obj.getClass()).remove(obj);
+        }
     }
 
     public static <T extends Notable> Set<T> getAllType(Class<T> type) {
@@ -159,6 +170,7 @@ public class NoteManager {
 
     private static YamlConfiguration saveConfig = null;
     private static String saveFilePath = null;
+    private static final Object SAVE_LOCK = new Object();
 
     public static void reload() {
         if (saveFilePath == null) {
@@ -184,20 +196,26 @@ public class NoteManager {
             return;
         }
         saveToConfig();
-        if (nameToObject.isEmpty()) {
-            if (new File(saveFilePath).exists()) {
-                new File(saveFilePath).delete();
+        boolean empty = nameToObject.isEmpty();
+        String data = empty ? null : saveConfig.saveToString(false);
+        Runnable run = () -> {
+            synchronized (SAVE_LOCK) {
+                if (empty) {
+                    File f = new File(saveFilePath);
+                    if (f.exists()) {
+                        f.delete();
+                    }
+                }
+                else {
+                    CoreUtilities.journallingFileSave(saveFilePath, data);
+                }
             }
+        };
+        if (lockUntilDone) {
+            run.run();
         }
         else {
-            String data = saveConfig.saveToString(false);
-            Runnable run = () -> CoreUtilities.journallingFileSave(saveFilePath, data);
-            if (lockUntilDone) {
-                run.run();
-            }
-            else {
-                DenizenCore.runAsync(run);
-            }
+            DenizenCore.runAsync(run);
         }
     }
 

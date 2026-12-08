@@ -233,15 +233,20 @@ public interface VectorObject extends ObjectTag {
         // Returns a 1-length vector in the same direction as this vector.
         // -->
         processor.registerTag(type, "normalize", (attribute, object) -> {
-            double len = object.length();
-            if (len == 0) {
-                len = 1;
-            }
-            len = 1.0 / len;
+            double x = object.getX(), y = object.getY(), z = object.getZ();
+            double max = Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z)));
             T other = (T) object.duplicate();
-            other.setX(object.getX() * len);
-            other.setY(object.getY() * len);
-            other.setZ(object.getZ() * len);
+            if (max == 0 || !Double.isFinite(max)) {
+                other.setX(0);
+                other.setY(0);
+                other.setZ(0);
+                return other;
+            }
+            double sx = x / max, sy = y / max, sz = z / max;
+            double invLen = 1.0 / Math.sqrt(sx * sx + sy * sy + sz * sz);
+            other.setX(sx * invLen);
+            other.setY(sy * invLen);
+            other.setZ(sz * invLen);
             return other;
         });
 
@@ -277,9 +282,16 @@ public interface VectorObject extends ObjectTag {
         // Returns a quaternion that is a rotation around this vector as an axis, by the given angle input (in radians).
         // -->
         processor.registerTag(QuaternionTag.class, ElementTag.class, "to_axis_angle_quaternion", (attribute, object, angle) -> {
+            double x = object.getX(), y = object.getY(), z = object.getZ();
+            double max = Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z)));
+            if (max == 0 || !Double.isFinite(max)) {
+                return new QuaternionTag(0, 0, 0, 1);
+            }
+            double sx = x / max, sy = y / max, sz = z / max;
+            double invLen = 1.0 / Math.sqrt(sx * sx + sy * sy + sz * sz);
             double a = angle.asDouble();
-            double s = Math.sin(a * 0.5);
-            return new QuaternionTag(object.getX() * s, object.getY() * s, object.getZ() * s, Math.cos(a * 0.5));
+            double s = Math.sin(a * 0.5) * invLen;
+            return new QuaternionTag(sx * s, sy * s, sz * s, Math.cos(a * 0.5));
         });
 
         // <--[tag]
@@ -290,29 +302,48 @@ public interface VectorObject extends ObjectTag {
         // Returns a quaternion that represents the rotation from this vector to another.
         // -->
         processor.registerTag(QuaternionTag.class, type, "quaternion_between_vectors", (attribute, object, other) -> {
-            double dot = object.dot(other);
+            double ax = object.getX(), ay = object.getY(), az = object.getZ();
+            double maxA = Math.max(Math.abs(ax), Math.max(Math.abs(ay), Math.abs(az)));
+            double bx = other.getX(), by = other.getY(), bz = other.getZ();
+            double maxB = Math.max(Math.abs(bx), Math.max(Math.abs(by), Math.abs(bz)));
+            if (maxA == 0 || !Double.isFinite(maxA) || maxB == 0 || !Double.isFinite(maxB)) {
+                return new QuaternionTag(0, 0, 0, 1);
+            }
+            double sax = ax / maxA, say = ay / maxA, saz = az / maxA;
+            double invLenA = 1.0 / Math.sqrt(sax * sax + say * say + saz * saz);
+            double uax = sax * invLenA, uay = say * invLenA, uaz = saz * invLenA;
+            double sbx = bx / maxB, sby = by / maxB, sbz = bz / maxB;
+            double invLenB = 1.0 / Math.sqrt(sbx * sbx + sby * sby + sbz * sbz);
+            double ubx = sbx * invLenB, uby = sby * invLenB, ubz = sbz * invLenB;
+            double dot = uax * ubx + uay * uby + uaz * ubz;
             if (dot < -0.9999f)
             {
-                double absX = Math.abs(object.getX());
-                double absY = Math.abs(object.getY());
-                double absZ = Math.abs(object.getZ());
+                double absX = Math.abs(uax);
+                double absY = Math.abs(uay);
+                double absZ = Math.abs(uaz);
                 if (absX < absY && absX < absZ)
                 {
-                    return new QuaternionTag(0, -object.getZ(), object.getY(), 0).normalized();
+                    return new QuaternionTag(0, -uaz, uay, 0).normalized();
                 }
                 else if (absY < absZ)
                 {
-                    return new QuaternionTag(-object.getZ(), 0, object.getX(), 0).normalized();
+                    return new QuaternionTag(-uaz, 0, uax, 0).normalized();
                 }
                 else
                 {
-                    return new QuaternionTag(-object.getY(), object.getX(), 0, 0).normalized();
+                    return new QuaternionTag(-uay, uax, 0, 0).normalized();
                 }
+            }
+            else if (dot > 0.9999999)
+            {
+                return new QuaternionTag(0, 0, 0, 1);
             }
             else
             {
-                VectorObject axis = object.crossProduct(other);
-                return new QuaternionTag(axis.getX(), axis.getY(), axis.getZ(), dot + 1).normalized();
+                double cx = uay * ubz - uby * uaz;
+                double cy = ubx * uaz - uax * ubz;
+                double cz = uax * uby - uay * ubx;
+                return new QuaternionTag(cx, cy, cz, 1.0 + dot).normalized();
             }
         });
     }

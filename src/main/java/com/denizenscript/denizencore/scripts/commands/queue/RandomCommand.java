@@ -108,6 +108,10 @@ public class RandomCommand extends BracedCommand {
         else {
             bracedCommands = ((List<BracedData>) scriptEntry.getObject("braces")).get(0).value;
             possibilities = bracedCommands.size();
+            if (possibilities <= 0) {
+                Debug.echoError(scriptEntry, "Random command has no braced choices to pick from!");
+                return;
+            }
         }
         int selected = CoreUtilities.getRandom().nextInt(possibilities);
         // Try to not duplicate

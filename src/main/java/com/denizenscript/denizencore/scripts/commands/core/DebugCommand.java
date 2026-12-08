@@ -104,6 +104,7 @@ public class DebugCommand extends AbstractCommand implements Holdable {
         if (formatScript != null) {
             if (!(formatScript.getContainer() instanceof FormatScriptContainer formatScriptContainer) || formatScriptContainer.getFormatTag() == null) {
                 Debug.echoError("Invalid 'format:' script specified: must be a format script container.");
+                scriptEntry.setFinished(true);
                 return;
             }
             formattingContext = formatScriptContainer.getAsFormattingContext();
