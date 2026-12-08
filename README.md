@@ -1,13 +1,13 @@
 DenizenCore
 ===========
 
-The core Denizen engine
+The core Denizen engine, DenizenM fork.
 
-To be implemented and extended by separate DenizenScript projects.
+This is the core used by [DenizenM](https://github.com/Energobro/DenizenM-Tjtoxshpilivili1), the Paper implementation of Denizen. It is required to build DenizenM: install it with `mvn install` first, the plugin takes the core from your local maven repository.
 
-Please posts issues to the [Denizen Repo](https://github.com/DenizenScript/Denizen/issues).
+Please post issues to the [DenizenM repo](https://github.com/Energobro/DenizenM-Tjtoxshpilivili1/issues). Do not report problems of this fork to the upstream Denizen team.
 
-For API usage, refer to the [Denizen README](https://github.com/DenizenScript/Denizen).
+For API usage, refer to the [DenizenM README](https://github.com/Energobro/DenizenM-Tjtoxshpilivili1). The upstream core is [DenizenScript/Denizen-Core](https://github.com/DenizenScript/Denizen-Core).
 
 If you are implementing your own version of Denizen using this core, this topic is not yet fully documented, but talk to us on [Discord](https://discord.gg/Q6pZGSR).
 
