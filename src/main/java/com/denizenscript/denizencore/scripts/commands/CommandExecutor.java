@@ -132,7 +132,7 @@ public class CommandExecutor {
     }
 
     private static boolean executeWaited(ScriptEntry scriptEntry, AbstractCommand command, boolean onMainThread) {
-        if (onMainThread && CoreConfiguration.allowAsyncScripts && !isWaitedKnownCheap(scriptEntry)) {
+        if (onMainThread && CoreConfiguration.allowAsyncScripts && !scriptEntry.getResidingQueue().procedural && !isWaitedKnownCheap(scriptEntry)) {
             ScriptQueue queue = scriptEntry.getResidingQueue();
             if (!(queue instanceof TimedQueue)) {
                 // Waiting for this command will force the queue to become a timed queue - do that now, before the worker thread starts.

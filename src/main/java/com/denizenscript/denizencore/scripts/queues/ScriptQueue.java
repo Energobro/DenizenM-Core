@@ -734,6 +734,7 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
         newQueue.debugIdNumeric = debugIdNumeric;
         newQueue.debugIdWords = debugIdWords;
         newQueue.debugOutput = this.debugOutput;
+        newQueue.procedural = procedural;
         for (ScriptEntry entry : getEntries()) {
             entry = entry.clone();
             entry.entryData.scriptEntry = entry;
