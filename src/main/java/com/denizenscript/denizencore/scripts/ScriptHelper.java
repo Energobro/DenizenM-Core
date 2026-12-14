@@ -41,7 +41,12 @@ public class ScriptHelper {
         Runnable afterLoad = () -> {
             long midPoint = CoreUtilities.monotonicMillis();
             if (preReload != null) {
-                preReload.run();
+                try {
+                    preReload.run();
+                }
+                catch (Throwable ex) {
+                    Debug.echoError(ex);
+                }
             }
             postLoad();
             _yamlScripts.addAll(additionalScripts);
