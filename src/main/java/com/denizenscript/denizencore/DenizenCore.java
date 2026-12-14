@@ -6,6 +6,7 @@ import com.denizenscript.denizencore.flags.SavableMapFlagTracker;
 import com.denizenscript.denizencore.objects.ObjectFetcher;
 import com.denizenscript.denizencore.objects.core.SecretTag;
 import com.denizenscript.denizencore.objects.notable.NoteManager;
+import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.scripts.ScriptHelper;
 import com.denizenscript.denizencore.scripts.ScriptRegistry;
 import com.denizenscript.denizencore.scripts.commands.CommandRegistry;
@@ -592,6 +593,7 @@ public class DenizenCore {
      */
     public static void tick(int ms_elapsed) {
         tickCount++;
+        ScriptEntry.releasePendingMainThreadRuns();
         DebugInternals.onTick();
         serverTimeMillis += ms_elapsed;
         currentTimeMillis = System.currentTimeMillis();

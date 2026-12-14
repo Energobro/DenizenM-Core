@@ -160,6 +160,8 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
 
         public boolean asyncCopyPinned = false;
 
+        public boolean pendingMainThreadRelease = false;
+
         private static final int MAX_EXTRA_SPARE_ASYNC_COPIES = 16;
 
         private ScriptEntryInternal[] extraSpareAsyncCopies = null;
@@ -196,6 +198,39 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
                 }
                 extraSpareAsyncCopies[extraSpareAsyncCopyCount] = copy;
                 extraSpareAsyncCopyCount++;
+            }
+        }
+
+        public void releaseRunState() {
+            releaseArguments(all_arguments, true);
+            releaseArguments(arguments_to_use, true);
+            if (argumentIterator != null) {
+                argumentIterator.entry = null;
+            }
+        }
+
+        public void releaseEntryReferences() {
+            releaseArguments(all_arguments, false);
+            releaseArguments(arguments_to_use, false);
+            if (argumentIterator != null && argumentIterator.entry != null) {
+                argumentIterator.entry = null;
+            }
+        }
+
+        private static void releaseArguments(InternalArgument[] args, boolean clearValues) {
+            if (args == null) {
+                return;
+            }
+            for (InternalArgument arg : args) {
+                if (arg == null || arg == NULL_INTERNAL_ARGUMENT || arg.aHArg == null) {
+                    continue;
+                }
+                if (arg.aHArg.scriptEntry != null) {
+                    arg.aHArg.scriptEntry = null;
+                }
+                if (clearValues && arg.shouldParse && arg.value != null && arg.value.hasTag) {
+                    arg.aHArg.clearParsedValue();
+                }
             }
         }
 
@@ -596,6 +631,23 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
     }
 
     public final static Argument NULL_ARGUMENT = new Argument("null_trick", "null_trick");
+
+    private static final ArrayList<ScriptEntryInternal> pendingMainThreadReleases = new ArrayList<>();
+
+    public static void markForMainThreadRelease(ScriptEntryInternal internal) {
+        internal.pendingMainThreadRelease = true;
+        pendingMainThreadReleases.add(internal);
+    }
+
+    public static void releasePendingMainThreadRuns() {
+        ArrayList<ScriptEntryInternal> pending = pendingMainThreadReleases;
+        for (int i = 0; i < pending.size(); i++) {
+            ScriptEntryInternal internal = pending.get(i);
+            internal.pendingMainThreadRelease = false;
+            internal.releaseEntryReferences();
+        }
+        pending.clear();
+    }
 
     public final static InternalArgument NULL_INTERNAL_ARGUMENT = new InternalArgument();
 
@@ -1013,7 +1065,9 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
 
     public ScriptEntry saveObject(String key, ObjectTag object) {
         if (saveName != null) {
-            queue.addDefinition("__save_entries." + saveName + "." + key, object);
+            synchronized (this) {
+                queue.addDefinition("__save_entries." + saveName + "." + key, object);
+            }
         }
         return this;
     }

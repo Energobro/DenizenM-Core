@@ -54,6 +54,13 @@ public class Argument implements Cloneable {
         raw_value = null;
     }
 
+    public void clearParsedValue() {
+        object = null;
+        raw_value = null;
+        value = null;
+        lower_value = null;
+    }
+
     public ObjectTag getRawObject() {
         if (prefix == null) {
             return object;

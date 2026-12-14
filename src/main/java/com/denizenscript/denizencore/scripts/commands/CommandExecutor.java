@@ -278,6 +278,10 @@ public class CommandExecutor {
 
     /** Executes a script entry on the current thread. Prefer {@link #execute(ScriptEntry)}, which handles thread selection. */
     public static boolean executeInternal(ScriptEntry scriptEntry) {
+        ScriptEntry.ScriptEntryInternal internal = scriptEntry.internal;
+        if (!internal.pendingMainThreadRelease && internal.asyncSourceInternal == null && DenizenCore.isStrictlyMainThread()) {
+            ScriptEntry.markForMainThreadRelease(internal);
+        }
         scriptEntry.debugThisLine = scriptEntry.dbCallShouldDebug();
         if (scriptEntry.debugThisLine) {
             debugSingleExecution(scriptEntry);

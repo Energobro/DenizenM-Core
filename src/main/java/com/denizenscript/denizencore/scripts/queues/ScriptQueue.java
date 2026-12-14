@@ -285,6 +285,7 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
         for (ScriptEntry.ScriptEntryInternal copy : copies) {
             if (!copy.asyncCopyPinned && copy.asyncSourceInternal != null) {
                 copy.asyncOwner = null;
+                copy.releaseRunState();
                 copy.asyncSourceInternal.offerSpareAsyncCopy(copy);
             }
         }
@@ -747,10 +748,18 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
             newQueue.loopFrames = new ArrayList<>(loopFrames);
         }
         newQueue.determinations = determinations;
-        newQueue.setDefinitions(definitions().duplicate());
+        ScriptEntry lastExecuted = getLastEntryExecuted();
+        if (lastExecuted == null) {
+            newQueue.setDefinitions(definitions().duplicate());
+        }
+        else {
+            synchronized (lastExecuted) {
+                newQueue.setDefinitions(definitions().duplicate());
+                newQueue.setLastEntryExecuted(lastExecuted);
+            }
+        }
         newQueue.setContextSource(contextSource);
         newQueue.determinationTarget = determinationTarget;
-        newQueue.setLastEntryExecuted(getLastEntryExecuted());
         clear();
         newQueue.delay = delay;
         newQueue.startTime = startTime;

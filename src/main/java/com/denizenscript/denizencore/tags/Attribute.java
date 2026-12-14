@@ -643,7 +643,13 @@ public class Attribute implements TagContext.ShowErrorsMethod {
         return TagManager.tagObject(inp, subContext);
     }
 
+    private static final Object INPUT_MAP_TOKEN = new Object();
+
     public final MapTag inputParameterMap() {
+        ObjectTag memo = typedParamFor(INPUT_MAP_TOKEN);
+        if (memo != null) {
+            return (MapTag) memo;
+        }
         ObjectTag contextObj = getParamObject();
         if (contextObj == null) {
             return new MapTag();
@@ -656,6 +662,7 @@ public class Attribute implements TagContext.ShowErrorsMethod {
             echoError("Invalid input to tag - expected a Map of options, but got a non-map value '" + contextObj + "'");
             return new MapTag();
         }
+        rememberTypedParam(INPUT_MAP_TOKEN, result);
         return result;
     }
 
