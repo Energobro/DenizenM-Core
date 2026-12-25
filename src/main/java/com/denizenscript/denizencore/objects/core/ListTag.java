@@ -1918,6 +1918,20 @@ public class ListTag implements List<String>, ObjectTag {
         });
 
         // <--[tag]
+        // @attribute <ListTag.standard_deviation>
+        // @returns ElementTag(Decimal)
+        // @description
+        // Returns the population standard deviation of all numbers in the list, that is, how far the values usually are from their average.
+        // Ignores non-numerical values. Returns 0 for a list without numbers.
+        // @Example
+        // # Narrates "2"
+        // - narrate <list[2|4|4|4|5|5|7|9].standard_deviation>
+        // -->
+        tagProcessor.registerStaticTag(ElementTag.class, "standard_deviation", (attribute, object) -> {
+            return ElementTag.standardDeviationOf(object.objectForms);
+        });
+
+        // <--[tag]
         // @attribute <ListTag.dot_product[<list>]>
         // @returns ElementTag(Decimal)
         // @description

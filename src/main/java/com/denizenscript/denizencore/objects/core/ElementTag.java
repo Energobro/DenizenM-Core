@@ -542,6 +542,22 @@ public class ElementTag implements ObjectTag {
         return result != null ? result : new ElementTag(BigDecimal.valueOf(unscaled, scale));
     }
 
+    static ElementTag standardDeviationOf(List<ObjectTag> values) {
+        int count = 0;
+        double mean = 0, squares = 0;
+        for (ObjectTag value : values) {
+            ElementTag element = numericElement(value);
+            if (element == null) {
+                continue;
+            }
+            double number = element.asDouble();
+            double delta = number - mean;
+            mean += delta / ++count;
+            squares += delta * (number - mean);
+        }
+        return new ElementTag(count == 0 ? 0 : Math.sqrt(squares / count));
+    }
+
     private static ElementTag fixedAverage(long unscaled, int scale, int count) {
         long whole = unscaled / count, remainder = unscaled % count;
         for (int i = 0; remainder != 0; i++) {
