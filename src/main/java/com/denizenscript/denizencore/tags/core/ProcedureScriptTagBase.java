@@ -30,7 +30,7 @@ public class ProcedureScriptTagBase {
         TagManager.registerTagHandler(ObjectTag.class, ElementTag.class, "proc", (attribute, param) -> {
             ScriptTag script;
             String path = null;
-            Object registryToken = ScriptRegistry.scriptContainers;
+            Object registryToken = ScriptRegistry.reloadToken;
             script = (ScriptTag) attribute.typedParamFor(registryToken);
             if (script == null) {
                 String name = param.asString();

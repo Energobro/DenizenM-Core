@@ -6,6 +6,9 @@ import com.denizenscript.denizencore.tags.TagContext;
 import com.denizenscript.denizencore.tags.TagManager;
 import com.denizenscript.denizencore.utilities.CoreUtilities;
 
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+
 public class ObjectType<T extends ObjectTag> {
 
     @FunctionalInterface
@@ -75,6 +78,16 @@ public class ObjectType<T extends ObjectTag> {
             }
             return false;
         };
+        return this;
+    }
+
+    public Predicate<String> repeatableText;
+
+    public UnaryOperator<T> repeatableCopy;
+
+    public ObjectType<T> setRepeatableText(Predicate<String> text, UnaryOperator<T> copy) {
+        repeatableText = text;
+        repeatableCopy = copy;
         return this;
     }
 

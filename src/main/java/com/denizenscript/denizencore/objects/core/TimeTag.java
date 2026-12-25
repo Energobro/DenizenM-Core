@@ -205,16 +205,26 @@ public class TimeTag implements ObjectTag, Adjustable, FlaggableObject {
 
     @Override
     public String identify() {
-        return "time@" +
-                // The identity format for TimeTags is "yyyy/mm/dd_hh:mm:ss:mill"
-                pad0(instant.get(ChronoField.YEAR), 4) + "/" +
-                pad0(instant.get(ChronoField.MONTH_OF_YEAR), 2) + "/" +
-                pad0(instant.get(ChronoField.DAY_OF_MONTH), 2) + "_" +
-                pad0(instant.get(ChronoField.HOUR_OF_DAY), 2) + ":" +
-                pad0(instant.get(ChronoField.MINUTE_OF_HOUR), 2) + ":" +
-                pad0(instant.get(ChronoField.SECOND_OF_MINUTE), 2) + ":" +
-                pad0(instant.get(ChronoField.MILLI_OF_SECOND), 4) + "_" +
-                instant.getOffset().getId();
+        // The identity format for TimeTags is "yyyy/mm/dd_hh:mm:ss:mill"
+        StringBuilder output = new StringBuilder(36).append("time@");
+        appendPadded(output, instant.getYear(), 4).append('/');
+        appendPadded(output, instant.getMonthValue(), 2).append('/');
+        appendPadded(output, instant.getDayOfMonth(), 2).append('_');
+        appendPadded(output, instant.getHour(), 2).append(':');
+        appendPadded(output, instant.getMinute(), 2).append(':');
+        appendPadded(output, instant.getSecond(), 2).append(':');
+        appendPadded(output, instant.getNano() / 1_000_000, 4).append('_');
+        return output.append(instant.getOffset().getId()).toString();
+    }
+
+    private static StringBuilder appendPadded(StringBuilder output, int value, int length) {
+        if (value < 0) {
+            return output.append(pad0(value, length));
+        }
+        for (int limit = length == 4 ? 1000 : 10; limit > 1 && value < limit; limit /= 10) {
+            output.append('0');
+        }
+        return output.append(value);
     }
 
     @Override

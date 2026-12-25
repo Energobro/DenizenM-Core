@@ -19,7 +19,7 @@ public class ScriptTagBase {
         TagManager.registerTagHandler(ScriptTag.class, "script", (attribute) -> {
             ScriptTag script = null;
             if (attribute.hasParam()) {
-                Object token = ScriptRegistry.scriptContainers;
+                Object token = ScriptRegistry.reloadToken;
                 script = (ScriptTag) attribute.typedParamFor(token);
                 if (script == null) {
                     script = attribute.paramAsType(ScriptTag.class);

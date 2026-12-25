@@ -13,6 +13,7 @@ import com.denizenscript.denizencore.scripts.ScriptRegistry;
 import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
 import com.denizenscript.denizencore.scripts.queues.ScriptQueue;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 public class InjectCommand extends AbstractCommand {
@@ -53,7 +54,7 @@ public class InjectCommand extends AbstractCommand {
     }
 
     public static class ParsedInject {
-        public ScriptTag script;
+        public WeakReference<ScriptTag> script;
         public ElementTag path;
         public ElementTag instant;
     }
@@ -73,10 +74,12 @@ public class InjectCommand extends AbstractCommand {
 
     @Override
     public void parseArgs(ScriptEntry scriptEntry) throws InvalidArgumentsException {
-        if (scriptEntry.internal.specialProcessedData instanceof ParsedInject parsed && ScriptRegistry.getScriptContainerLowered(parsed.script.getContainer().getLoweredName()) == parsed.script.getContainer()) {
-            scriptEntry.addObject("script", parsed.script);
-            scriptEntry.addObject("path", parsed.path);
-            scriptEntry.addObject("instant", parsed.instant);
+        ParsedInject remembered = scriptEntry.internal.specialProcessedData instanceof ParsedInject ? (ParsedInject) scriptEntry.internal.specialProcessedData : null;
+        ScriptTag known = remembered == null ? null : remembered.script.get();
+        if (known != null && ScriptRegistry.getScriptContainerLowered(known.getContainer().getLoweredName()) == known.getContainer()) {
+            scriptEntry.addObject("script", known);
+            scriptEntry.addObject("path", remembered.path);
+            scriptEntry.addObject("instant", remembered.instant);
             return;
         }
         boolean cacheable = isFixedLine(scriptEntry);
@@ -126,7 +129,7 @@ public class InjectCommand extends AbstractCommand {
         }
         if (cacheable) {
             ParsedInject parsed = new ParsedInject();
-            parsed.script = scriptEntry.getObjectTag("script");
+            parsed.script = new WeakReference<>(scriptEntry.getObjectTag("script"));
             parsed.path = scriptEntry.getElement("path");
             parsed.instant = scriptEntry.getElement("instant");
             scriptEntry.internal.specialProcessedData = parsed;

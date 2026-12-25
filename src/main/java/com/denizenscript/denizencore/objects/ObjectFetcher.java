@@ -105,7 +105,7 @@ public class ObjectFetcher {
         // Returns a duration object constructed from the input value.
         // Refer to <@link ObjectType DurationTag>.
         // -->
-        TYPE_DURATION = registerWithObjectFetcher(DurationTag.class, DurationTag.tagProcessor).setAsNOtherCode().setCanConvertStatic().generateBaseTag(); // d@
+        TYPE_DURATION = registerWithObjectFetcher(DurationTag.class, DurationTag.tagProcessor).setAsNOtherCode().setCanConvertStatic().setRepeatableText(DurationTag::isFixedText, duration -> new DurationTag(duration.getSeconds())).generateBaseTag(); // d@
 
         // <--[tag]
         // @attribute <element[<element>]>

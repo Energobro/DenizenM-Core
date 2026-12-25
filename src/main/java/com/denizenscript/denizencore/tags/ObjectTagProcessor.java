@@ -139,7 +139,7 @@ public class ObjectTagProcessor<T extends ObjectTag> {
             if (TagManager.isStaticParsing() && paramObjType != null && !paramObjType.canConvertStatic) {
                 return null;
             }
-            P result = param.asType(paramType, attribute.context);
+            P result = paramObjType != null && paramObjType.repeatableText != null ? attribute.repeatableParam(param, paramObjType) : param.asType(paramType, attribute.context);
             if (result == null) {
                 if (!TagManager.isStaticParsing()) {
                     attribute.echoError("Tag '<Y>" + name + "<W>' requires input of type '<Y>" + DebugInternals.getClassNameOpti(paramType) + "<W>' but received input '<LR>" + param + "<W>'.");

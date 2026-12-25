@@ -2,8 +2,11 @@ package com.denizenscript.denizencore.tags;
 
 import com.denizenscript.denizencore.exceptions.TagProcessingException;
 import com.denizenscript.denizencore.objects.ObjectTag;
+import com.denizenscript.denizencore.objects.ObjectType;
 import com.denizenscript.denizencore.objects.core.ElementTag;
+import com.denizenscript.denizencore.objects.core.ListTag;
 import com.denizenscript.denizencore.objects.core.MapTag;
+import com.denizenscript.denizencore.objects.core.ScriptTag;
 import com.denizenscript.denizencore.scripts.ScriptEntry;
 import com.denizenscript.denizencore.utilities.CoreConfiguration;
 import com.denizenscript.denizencore.utilities.CoreUtilities;
@@ -11,6 +14,7 @@ import com.denizenscript.denizencore.utilities.text.StringHolder;
 import com.denizenscript.denizencore.utilities.DefinitionProvider;
 import com.denizenscript.denizencore.utilities.debugging.Debug;
 
+import java.lang.ref.WeakReference;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
@@ -29,13 +33,15 @@ public class Attribute implements TagContext.ShowErrorsMethod {
         }
     }
 
-    public record TypedParam(Object token, ObjectTag value) {}
+    public record TypedParam(Object token, Object value) {}
 
     public static final int PLAIN_INDEX_UNRESOLVED = Integer.MIN_VALUE, PLAIN_INDEX_DYNAMIC = Integer.MIN_VALUE + 1, PLAIN_INDEX_UNUSABLE = Integer.MIN_VALUE + 2, PLAIN_INDEX_FIRST = Integer.MIN_VALUE + 3, PLAIN_INDEX_LAST = Integer.MIN_VALUE + 4;
 
     public static class AttributeComponent {
 
         public volatile TypedParam typedParam;
+
+        volatile ParamTemplate paramTemplate;
 
         public volatile int plainIndexParam = PLAIN_INDEX_UNRESOLVED;
 
@@ -213,6 +219,7 @@ public class Attribute implements TagContext.ShowErrorsMethod {
         lastValid = null;
         hasContextFailed = false;
         lastSeemingSuccess = null;
+        filledParams = null;
         if (filled != null) {
             Arrays.fill(filled, 0);
         }
@@ -364,7 +371,10 @@ public class Attribute implements TagContext.ShowErrorsMethod {
             return null;
         }
         TypedParam memo = attributes[fulfilled].typedParam;
-        return memo != null && memo.token() == token ? memo.value() : null;
+        if (memo == null || memo.token() != token) {
+            return null;
+        }
+        return (ObjectTag) (memo.value() instanceof WeakReference<?> reference ? reference.get() : memo.value());
     }
 
     public final void rememberTypedParam(Object token, ObjectTag value) {
@@ -373,8 +383,27 @@ public class Attribute implements TagContext.ShowErrorsMethod {
         }
         AttributeComponent component = attributes[fulfilled];
         if (component.paramParsed != null && component.paramParsed.rawObject != null) {
-            component.typedParam = new TypedParam(token, value);
+            component.typedParam = new TypedParam(token, value instanceof ScriptTag ? new WeakReference<>(value) : value);
         }
+    }
+
+    public final <T extends ObjectTag> T repeatableParam(ObjectTag param, ObjectType<T> type) {
+        if (param.getClass() == type.clazz) {
+            return (T) param;
+        }
+        AttributeComponent component = currentComponent();
+        if (component == null || component.paramParsed == null || component.paramParsed.rawObject == null) {
+            return param.asType(type, context);
+        }
+        TypedParam memo = component.typedParam;
+        if (memo != null && memo.token() == type) {
+            return type.repeatableCopy.apply((T) memo.value());
+        }
+        T result = param.asType(type, context);
+        if (result != null && type.repeatableText.test(param.toString())) {
+            component.typedParam = new TypedParam(type, type.repeatableCopy.apply(result));
+        }
+        return result;
     }
 
     public static final StringHolder DYNAMIC_KEY_PARAM = StringHolder.ofLowered(" dynamic");
@@ -643,12 +672,62 @@ public class Attribute implements TagContext.ShowErrorsMethod {
         return TagManager.tagObject(inp, subContext);
     }
 
+    private ParamTemplate.Filled filledParams;
+
+    final void rememberFilled(ParamTemplate template, String[] texts) {
+        filledParams = new ParamTemplate.Filled(fulfilled, template, texts, filledParams);
+    }
+
+    final String[] filledTexts(ParamTemplate template) {
+        return ParamTemplate.Filled.textsAt(filledParams, fulfilled, template);
+    }
+
+    private String filledParamText(int index) {
+        if (contexts != null && contexts[index] != null) {
+            return contexts[index].toString();
+        }
+        return ParamTemplate.Filled.textAt(filledParams, index);
+    }
+
+    private ParamTemplate paramTemplate(boolean asList) {
+        if (context.debug || fulfilled >= attributes.length || contexts != null && contexts[fulfilled] != null) {
+            return null;
+        }
+        AttributeComponent component = attributes[fulfilled];
+        ParamTemplate template = component.paramTemplate;
+        if (template == null) {
+            if (component.rawParam == null) {
+                return null;
+            }
+            if (component.paramParsed == null) {
+                component.paramParsed = TagManager.parseTextToTag(component.rawParam, context);
+            }
+            template = asList ? ParamTemplate.ofList(component.paramParsed) : ParamTemplate.ofMap(component.paramParsed);
+            component.paramTemplate = template;
+        }
+        return template.isUsable(asList) ? template : null;
+    }
+
+    public final MapTag getMapParam() {
+        ParamTemplate template = paramTemplate(false);
+        return template != null ? template.fillMap(this, false) : MapTag.getMapFor(getParamObject(), context);
+    }
+
+    public final ListTag getListParam() {
+        ParamTemplate template = paramTemplate(true);
+        return template != null ? template.fillList(this) : ListTag.getListFor(getParamObject(), context);
+    }
+
     private static final Object INPUT_MAP_TOKEN = new Object();
 
     public final MapTag inputParameterMap() {
         ObjectTag memo = typedParamFor(INPUT_MAP_TOKEN);
         if (memo != null) {
             return (MapTag) memo;
+        }
+        ParamTemplate template = paramTemplate(false);
+        if (template != null) {
+            return template.fillMap(this, true);
         }
         ObjectTag contextObj = getParamObject();
         if (contextObj == null) {
@@ -715,6 +794,15 @@ public class Attribute implements TagContext.ShowErrorsMethod {
         }
         ObjectTag tagged = contexts == null ? null : contexts[attribute];
         if (tagged != null) {
+            return tagged;
+        }
+        String filledText = ParamTemplate.Filled.textAt(filledParams, attribute);
+        if (filledText != null) {
+            tagged = new ElementTag(filledText);
+            if (contexts == null) {
+                contexts = new ObjectTag[attributes.length];
+            }
+            contexts[attribute] = tagged;
             return tagged;
         }
         AttributeComponent component = attributes[attribute];
@@ -947,8 +1035,9 @@ public class Attribute implements TagContext.ShowErrorsMethod {
     public String filledString() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < fulfilled; i++) {
-            if (contexts != null && contexts[i] != null) {
-                sb.append(attributes[i].key).append("[").append(contexts[i]).append("].");
+            String filledText = filledParamText(i);
+            if (filledText != null) {
+                sb.append(attributes[i].key).append("[").append(filledText).append("].");
             }
             else {
                 sb.append(attributes[i].toString()).append(".");
@@ -963,8 +1052,9 @@ public class Attribute implements TagContext.ShowErrorsMethod {
     public String unfilledString() {
         StringBuilder sb = new StringBuilder();
         for (int i = fulfilled; i < attributes.length; i++) {
-            if (contexts != null && contexts[i] != null) {
-                sb.append(attributes[i].key).append("[").append(contexts[i]).append("].");
+            String filledText = filledParamText(i);
+            if (filledText != null) {
+                sb.append(attributes[i].key).append("[").append(filledText).append("].");
             }
             else {
                 sb.append(attributes[i].toString()).append(".");
@@ -1000,8 +1090,9 @@ public class Attribute implements TagContext.ShowErrorsMethod {
                 sb.append(i < fulfilled ? "<GR>" : (i == fulfilled ? "<LR>" : "<Y>"));
             }
             sb.append(attributes[i].key);
-            if (contexts != null && contexts[i] != null) {
-                sb.append("<LG>[<A>").append(contexts[i]).append("<LG>].");
+            String filledText = filledParamText(i);
+            if (filledText != null) {
+                sb.append("<LG>[<A>").append(filledText).append("<LG>].");
             }
             else if (attributes[i].rawParam != null) {
                 sb.append("<LG>[").append(filled == null || filled[i] != 3 ? "<Y>" : "").append(attributes[i].rawParam).append("<LG>].");

@@ -420,7 +420,7 @@ public class FlagCommand extends AbstractCommand {
         }
         DataAction parsed = DataActionHelper.parse(new FlagActionProvider(), arg, scriptEntry.context);
         String prefix = textParsed ? valuePrefixOf(text) : null;
-        boolean cacheText = parsed.inputValue == null || parsed.inputValue instanceof ElementTag;
+        boolean cacheText = parsed.inputValue == null || parsed.inputValue instanceof ElementTag element && !CoreUtilities.contains(element.asString(), '@');
         if (!cacheText && prefix == null) {
             return parsed;
         }

@@ -178,7 +178,7 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
 
     /** True if the queue has anything left to do - pending entries, or a loop that may still want another iteration. */
     public final boolean hasMoreWork() {
-        return !script_entries.isEmpty() || (loopFrames != null && !loopFrames.isEmpty());
+        return !clearRequested && (!script_entries.isEmpty() || (loopFrames != null && !loopFrames.isEmpty()));
     }
 
     private boolean runLoopIteration(LoopFrame frame) {
@@ -267,13 +267,26 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
 
     public ScriptQueue replacementQueue = null;
 
+    private static final int MAX_LEASED_ASYNC_COPIES = 1024;
+
     public ArrayList<ScriptEntry.ScriptEntryInternal> asyncCopies = null;
+
+    private int spareStripe = 0;
+
+    public int spareStripe() {
+        if (spareStripe == 0) {
+            spareStripe = ScriptEntry.ScriptEntryInternal.currentSpareStripe();
+        }
+        return spareStripe;
+    }
 
     public void leaseAsyncCopy(ScriptEntry.ScriptEntryInternal copy) {
         if (asyncCopies == null) {
             asyncCopies = new ArrayList<>(64);
         }
-        asyncCopies.add(copy);
+        if (asyncCopies.size() < MAX_LEASED_ASYNC_COPIES) {
+            asyncCopies.add(copy);
+        }
     }
 
     public void releaseAsyncCopies() {
@@ -286,7 +299,7 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
             if (!copy.asyncCopyPinned && copy.asyncSourceInternal != null) {
                 copy.asyncOwner = null;
                 copy.releaseRunState();
-                copy.asyncSourceInternal.offerSpareAsyncCopy(copy);
+                copy.asyncSourceInternal.offerSpareAsyncCopy(copy, spareStripe());
             }
         }
     }
@@ -519,8 +532,12 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
         if (table == null) {
             return getDefinitionDeep(path);
         }
-        TagManager.SlotBinding binding = bindingFor(table, tag.binding, path[0]);
-        tag.binding = binding;
+        TagManager.SlotBinding existing = tag.binding;
+        TagManager.SlotBinding binding = existing == null ? null : existing.find(table);
+        if (binding == null) {
+            binding = bindingFor(table, existing, path[0]);
+            tag.binding = binding;
+        }
         if (binding.slot == DefinitionSlots.NO_SLOT) {
             return getDefinitionDeep(path);
         }
@@ -562,14 +579,15 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
     }
 
     public static TagManager.SlotBinding bindingFor(DefinitionSlots table, TagManager.SlotBinding existing, StringHolder definition) {
-        if (existing != null && existing.table == table) {
-            return existing;
+        TagManager.SlotBinding known = existing == null ? null : existing.find(table);
+        if (known != null) {
+            return known;
         }
         int slot = table.lookup(definition.low);
         if (slot == DefinitionSlots.NO_SLOT) {
             slot = table.assign(definition.low);
         }
-        return new TagManager.SlotBinding(table, slot);
+        return new TagManager.SlotBinding(table, slot, existing);
     }
 
     public ObjectTag getDefinitionSlot(TagManager.ParseableTagPiece tag, StringHolder definition) {
@@ -577,8 +595,12 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
         if (table == null) {
             return getDefinitionObject(definition);
         }
-        TagManager.SlotBinding binding = bindingFor(table, tag.binding, definition);
-        tag.binding = binding;
+        TagManager.SlotBinding existing = tag.binding;
+        TagManager.SlotBinding binding = existing == null ? null : existing.find(table);
+        if (binding == null) {
+            binding = bindingFor(table, existing, definition);
+            tag.binding = binding;
+        }
         if (binding.slot == DefinitionSlots.NO_SLOT) {
             return getDefinitionObject(definition);
         }
@@ -590,8 +612,12 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
         if (table == null) {
             return getDefinitionObject(definition);
         }
-        TagManager.SlotBinding binding = bindingFor(table, component.definitionBinding, definition);
-        component.definitionBinding = binding;
+        TagManager.SlotBinding existing = component.definitionBinding;
+        TagManager.SlotBinding binding = existing == null ? null : existing.find(table);
+        if (binding == null) {
+            binding = bindingFor(table, existing, definition);
+            component.definitionBinding = binding;
+        }
         if (binding.slot == DefinitionSlots.NO_SLOT) {
             return getDefinitionObject(definition);
         }
@@ -634,7 +660,21 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
         return lastEntryExecuted;
     }
 
+    private volatile boolean clearRequested = false;
+
+    private void clearIfRequested() {
+        if (clearRequested) {
+            clearRequested = false;
+            clear();
+        }
+    }
+
     public final void clear() {
+        if (isAsync() && !isOnOwnerThread()) {
+            clearRequested = true;
+            runOnQueueThread(this::clearIfRequested);
+            return;
+        }
         script_entries.clear();
         if (loopFrames != null) {
             loopFrames.clear();
@@ -910,6 +950,7 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
     }
 
     public final ScriptEntry getNext() {
+        clearIfRequested();
         ArrayList<LoopFrame> frames = loopFrames;
         if (frames != null && !frames.isEmpty()) {
             LoopFrame frame = frames.get(frames.size() - 1);

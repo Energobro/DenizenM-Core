@@ -230,14 +230,29 @@ public class MapTag implements ObjectTag {
         if (isEmpty()) {
             return "map@[]";
         }
-        StringBuilder output = new StringBuilder();
+        StringBuilder output = new StringBuilder(16 + map.size() * 24);
+        appendIdentity(output);
+        return output.toString();
+    }
+
+    private void appendIdentity(StringBuilder output) {
+        if (isEmpty()) {
+            output.append("map@[]");
+            return;
+        }
         output.append("map@[");
         for (Map.Entry<StringHolder, ObjectTag> entry : entrySet()) {
-            output.append(PropertyParser.escapePropertyKey(entry.getKey().str)).append("=").append(PropertyParser.escapePropertyValue(entry.getValue().savable())).append(";");
+            output.append(PropertyParser.escapePropertyKey(entry.getKey().str)).append('=');
+            ObjectTag value = entry.getValue();
+            if (value.getClass() == MapTag.class) {
+                ((MapTag) value).appendIdentity(output);
+            }
+            else {
+                output.append(PropertyParser.escapePropertyValue(value.savable()));
+            }
+            output.append(';');
         }
-        output.setLength(output.length() - 1);
-        output.append(']');
-        return output.toString();
+        output.setCharAt(output.length() - 1, ']');
     }
 
     @Override

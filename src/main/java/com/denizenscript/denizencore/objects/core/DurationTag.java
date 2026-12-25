@@ -139,6 +139,17 @@ public class DurationTag implements ObjectTag {
         }
     }
 
+    public static boolean isFixedText(String text) {
+        int last = text.length() - 1;
+        for (int i = 0; i <= last; i++) {
+            char c = text.charAt(i);
+            if ((c < '0' || c > '9') && c != '.' && (i != last || i == 0 || "tsmhdwy".indexOf(c) == -1)) {
+                return false;
+            }
+        }
+        return last >= 0;
+    }
+
     private static boolean matchesDurationNumber(String str) {
         int len = str.length();
         if (len == 0) {

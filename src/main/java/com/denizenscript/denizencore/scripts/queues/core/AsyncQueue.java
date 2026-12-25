@@ -186,6 +186,7 @@ public class AsyncQueue extends TimedQueue {
     public void runLoop() {
         ownerThread = Thread.currentThread();
         workerStartedNanos = System.nanoTime();
+        boolean failed = false;
         try {
             while (is_started && !isStopped && !abandoned) {
                 runPendingTasks();
@@ -200,6 +201,7 @@ public class AsyncQueue extends TimedQueue {
             }
         }
         catch (Throwable ex) {
+            failed = true;
             Debug.echoError("Async queue '" + id + "' hit an unhandled error and will stop:");
             Debug.echoError(ex);
         }
@@ -221,6 +223,9 @@ public class AsyncQueue extends TimedQueue {
                 catch (Throwable ex) {
                     Debug.echoError(ex);
                 }
+            }
+            if (!failed && !abandoned && holdingOn == null) {
+                releaseAsyncCopies();
             }
         }
     }

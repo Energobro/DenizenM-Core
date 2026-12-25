@@ -15,6 +15,8 @@ import com.denizenscript.denizencore.utilities.EnumHelper;
 import com.denizenscript.denizencore.utilities.debugging.Debug;
 import com.denizenscript.denizencore.utilities.debugging.DebugInternals;
 
+import java.lang.ref.WeakReference;
+
 public class Argument implements Cloneable {
 
     @Override
@@ -304,7 +306,7 @@ public class Argument implements Cloneable {
         return new ElementTag(prefix, value);
     }
 
-    private record ScriptTagMemo(Object token, String text, ScriptTag script) {}
+    private record ScriptTagMemo(Object token, String text, WeakReference<ScriptTag> script) {}
 
     private ScriptTagMemo scriptTagMemo;
 
@@ -312,7 +314,7 @@ public class Argument implements Cloneable {
      * This argument read as a script, or null when it is not one.
      * <p>
      * Remembered per line: resolving a script name costs two registry lookups and three lowercase passes, and a line's
-     * script name is the same text on every run. The remembered answer is dropped when {@link ScriptRegistry#scriptContainers}
+     * script name is the same text on every run. The remembered answer is dropped when {@link ScriptRegistry#reloadToken}
      * is replaced, which is what a script reload does.
      */
     public ScriptTag scriptTagValue() {
@@ -320,13 +322,16 @@ public class Argument implements Cloneable {
         if (text == null) {
             return null;
         }
-        Object token = ScriptRegistry.scriptContainers;
+        Object token = ScriptRegistry.reloadToken;
         ScriptTagMemo memo = scriptTagMemo;
         if (memo != null && memo.token() == token && text.equals(memo.text())) {
-            return memo.script();
+            ScriptTag known = memo.script() == null ? null : memo.script().get();
+            if (known != null || memo.script() == null) {
+                return known;
+            }
         }
         ScriptTag resolved = object != null && object.canBeType(ScriptTag.class) ? asType(ScriptTag.class) : null;
-        scriptTagMemo = new ScriptTagMemo(token, text, resolved);
+        scriptTagMemo = new ScriptTagMemo(token, text, resolved == null ? null : new WeakReference<>(resolved));
         return resolved;
     }
 

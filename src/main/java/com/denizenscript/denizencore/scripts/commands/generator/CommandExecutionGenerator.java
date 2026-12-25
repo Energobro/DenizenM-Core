@@ -153,6 +153,27 @@ public class CommandExecutionGenerator {
         return output;
     }
 
+    public static ObjectTag labelledEntryArg(ScriptEntry entry, ArgData arg, String label) {
+        Argument givenArg = getArgumentFor(entry, arg);
+        if (givenArg == null) {
+            return (ObjectTag) arg.defaultObject;
+        }
+        ObjectTag object = givenArg.object;
+        if (arg.getRaw && arg.type == ObjectTag.class && givenArg.hasPrefix() && object instanceof ElementTag) {
+            object = givenArg.getRawElement();
+        }
+        else if (object == null || (arg.type != ObjectTag.class && object.getClass() != arg.type)) {
+            object = givenArg.asType(arg.type);
+            if (object == null) {
+                throw new InvalidArgumentsRuntimeException("Invalid input to '" + arg.name + "': '" + givenArg.getValue() + "': not a valid " + DebugInternals.getClassNameOpti(arg.type));
+            }
+        }
+        if (!label.equals(object.getPrefix())) {
+            object.setPrefix(label);
+        }
+        return object;
+    }
+
     /** Used for generated calls. */
     public static boolean helperBooleanArg(ScriptEntry entry, ArgData arg) {
         ScriptEntry.BooleanArg givenArg = entry.internal.booleans[arg.index];

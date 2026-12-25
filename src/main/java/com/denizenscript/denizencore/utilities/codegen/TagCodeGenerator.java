@@ -14,6 +14,21 @@ public class TagCodeGenerator {
 
     public static long totalGenerated = 0;
 
+    private static final int TAGS_PER_LOADER = 64;
+
+    private static CodeGenUtil.DynamicClassLoader tagLoader;
+
+    private static int tagsInLoader;
+
+    private static synchronized CodeGenUtil.DynamicClassLoader nextTagLoader() {
+        if (tagLoader == null || tagsInLoader == TAGS_PER_LOADER) {
+            tagLoader = new CodeGenUtil.DynamicClassLoader(CodeGenUtil.loader);
+            tagsInLoader = 0;
+        }
+        tagsInLoader++;
+        return tagLoader;
+    }
+
     public static final Method ATTRIBUTE_FULFILLONE_METHOD = ReflectionHelper.getMethod(Attribute.class, "fulfillOne", ObjectTag.class);
     public static final Method ATTRIBUTE_TRACKLASTTAGFAILURE_METHOD = ReflectionHelper.getMethod(Attribute.class, "trackLastTagFailure");
     public static final Field ATTRIBUTE_HADMANUALFULFILL_FIELD = ReflectionHelper.getFields(Attribute.class).get("hadManualFulfill", boolean.class);
@@ -190,9 +205,9 @@ public class TagCodeGenerator {
             // ====== Compile and return ======
             cw.visitEnd();
             byte[] compiled = cw.toByteArray();
-            Class<?> generatedClass = CodeGenUtil.loader.define(className.replace('/', '.'), compiled);
+            Class<?> generatedClass = nextTagLoader().define(className.replace('/', '.'), compiled);
             if (staticParseResult != null) {
-                ReflectionHelper.getFinalSetter(generatedClass, "staticParseResult").invoke(staticParseResult);
+                generatedClass.getField("staticParseResult").set(null, staticParseResult);
             }
             Object result = generatedClass.getConstructors()[0].newInstance();
             return (TagRunnable.BaseInterface<? extends ObjectTag>) result;

@@ -19,7 +19,7 @@ public class ListTagBase {
             if (!attribute.hasParam()) {
                 return new ListTag();
             }
-            return ListTag.getListFor(attribute.getParamObject(), attribute.context);
+            return attribute.getListParam();
         });
     }
 }

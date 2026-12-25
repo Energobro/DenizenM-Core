@@ -27,6 +27,7 @@ public class ScriptRegistry {
      * (a '<script[...]>' answering null, a 'run' or 'inject' failing to find its target), for the couple hundred milliseconds a reload takes.
      */
     public static volatile Map<String, ScriptContainer> scriptContainers = new ConcurrentHashMap<>();
+    public static volatile Object reloadToken = new Object();
     public static Map<String, MethodHandle> typeConstructors = new HashMap<>();
 
     public static void _registerType(String typeName, Class<? extends ScriptContainer> scriptContainerClass) {
@@ -115,6 +116,7 @@ public class ScriptRegistry {
         DenizenCore.implementation.refreshScriptContainers();
         if (yamlScripts == null) {
             scriptContainers = newContainers;
+            reloadToken = new Object();
             return;
         }
         Debug.log("Loading <A>" + yamlScripts.size() + "<W> script files...");
@@ -130,6 +132,7 @@ public class ScriptRegistry {
             }
         }
         scriptContainers = newContainers;
+        reloadToken = new Object();
     }
 
     public static <T extends ScriptContainer> T getScriptContainerAs(String name, Class<T> type) {

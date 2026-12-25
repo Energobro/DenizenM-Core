@@ -20,7 +20,7 @@ public class MapTagBase {
             if (!attribute.hasParam()) {
                 return new MapTag();
             }
-            return MapTag.getMapFor(attribute.getParamObject(), attribute.context);
+            return attribute.getMapParam();
         });
     }
 }

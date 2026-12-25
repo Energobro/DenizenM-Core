@@ -83,10 +83,7 @@ public abstract class BracedCommand extends AbstractCommand {
         }
         List<ScriptEntry> res = new ArrayList<>(bd.value.size());
         for (ScriptEntry sEntry : bd.value) {
-            ScriptEntry newEntry = sEntry.clone();
-            newEntry.entryData.transferDataFrom(scriptEntry.entryData);
-            newEntry.entryData.scriptEntry = newEntry;
-            res.add(newEntry);
+            res.add(sEntry.cloneForSection(scriptEntry.entryData));
         }
         return res;
     }

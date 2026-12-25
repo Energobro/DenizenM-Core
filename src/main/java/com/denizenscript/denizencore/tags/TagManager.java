@@ -440,6 +440,10 @@ public class TagManager {
                     try {
                         result = CoreUtilities.fixType(definition, attribute.context).getObjectAttribute(attribute.fulfill(1));
                     }
+                    catch (Throwable ex) {
+                        Debug.echoError(ex);
+                        result = null;
+                    }
                     finally {
                         debugState.context = lastContext;
                     }
@@ -546,9 +550,32 @@ public class TagManager {
 
         public final int slot;
 
+        private static final int MAX_LINKED = 8;
+
+        private final SlotBinding next;
+
+        private final int linked;
+
         public SlotBinding(DefinitionSlots table, int slot) {
+            this(table, slot, null);
+        }
+
+        public SlotBinding(DefinitionSlots table, int slot, SlotBinding others) {
             this.table = table;
             this.slot = slot;
+            this.next = others == null || others.linked >= MAX_LINKED ? null : others;
+            this.linked = next == null ? 1 : next.linked + 1;
+        }
+
+        public SlotBinding find(DefinitionSlots wanted) {
+            SlotBinding at = this;
+            while (at != null) {
+                if (at.table == wanted) {
+                    return at;
+                }
+                at = at.next;
+            }
+            return null;
         }
     }
 
@@ -780,15 +807,15 @@ public class TagManager {
     }
 
     public static void fillArgumentObjects(ScriptEntry.InternalArgument arg, Argument ahArg, TagContext context) {
-        ahArg.lower_value = null;
-        ahArg.unsetValue();
         if (arg.prefix != null) {
-            if (arg.prefix.value.hasTag) {
-                ahArg.prefix = arg.prefix.value.parse(context).toString();
-                ahArg.lower_prefix = CoreUtilities.toLowerCase(ahArg.prefix);
+            String prefix = arg.prefix.value.hasTag ? arg.prefix.value.parse(context).toString() : null;
+            ObjectTag object = arg.value.hasTag ? arg.value.parse(context) : null;
+            if (prefix != null) {
+                ahArg.prefix = prefix;
+                ahArg.lower_prefix = CoreUtilities.toLowerCase(prefix);
             }
-            if (arg.value.hasTag) {
-                ahArg.object = arg.value.parse(context);
+            if (object != null) {
+                ahArg.object = object;
             }
         }
         else {
@@ -796,5 +823,7 @@ public class TagManager {
             ahArg.prefix = null;
             ahArg.lower_prefix = null;
         }
+        ahArg.lower_value = null;
+        ahArg.unsetValue();
     }
 }

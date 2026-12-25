@@ -22,6 +22,8 @@ import com.denizenscript.denizencore.scripts.commands.AbstractCommand;
 import com.denizenscript.denizencore.scripts.commands.Holdable;
 import com.denizenscript.denizencore.scripts.queues.ScriptQueue;
 import com.denizenscript.denizencore.utilities.DefinitionSlots;
+import com.denizenscript.denizencore.tags.ParseableTag;
+import com.denizenscript.denizencore.tags.TagManager;
 
 import java.util.List;
 
@@ -54,15 +56,122 @@ public class DefineCommand extends AbstractCommand implements Holdable {
         public void execute(ScriptEntry scriptEntry, ScriptQueue queue) {
             if (!scriptEntry.debugThisLine && scriptEntry.internal.specialProcessedData instanceof CachedKey cached && cached.fixed && !cached.hasColon
                     && scriptEntry.internal.arguments_to_use.length == 2) {
-                ObjectTag value = CommandExecutionGenerator.helperPrefixEntryArg(scriptEntry, args[1]);
+                ObjectTag value = CommandExecutionGenerator.labelledEntryArg(scriptEntry, args[1], "value");
                 if (value != null) {
-                    value.setPrefix("value");
                     refreshSlot(scriptEntry, cached);
                     store(scriptEntry, queue, cached, value);
                     return;
                 }
             }
+            executeOther(scriptEntry, queue);
+        }
+
+        private void executeOther(ScriptEntry scriptEntry, ScriptQueue queue) {
+            if (!scriptEntry.debugThisLine && scriptEntry.internal.specialProcessedData instanceof CachedKey cached) {
+                CachedAction action = cached.action;
+                if (action != null && action.directMath != NOT_DIRECT) {
+                    runMath(scriptEntry, queue, action);
+                    return;
+                }
+            }
             generated.execute(scriptEntry, queue);
+        }
+    }
+
+    public static final int NOT_DIRECT = 0, DIRECT_FIXED = 1, DIRECT_TAG = 2;
+
+    private static int directMathFor(ScriptEntry scriptEntry, CachedAction action) {
+        ScriptEntry.InternalArgument[] args = scriptEntry.internal.arguments_to_use;
+        if (args.length != 1 || action.index != 0 || (action.plainKey == null && action.path == null)) {
+            return NOT_DIRECT;
+        }
+        switch (action.type) {
+            case INCREMENT, DECREMENT, ADD, SUBTRACT, MULTIPLY, DIVIDE -> {
+            }
+            default -> {
+                return NOT_DIRECT;
+            }
+        }
+        ScriptEntry.InternalArgument arg = args[0];
+        String head = "";
+        if (arg.prefix != null) {
+            if (arg.prefix.value == null || arg.prefix.value.rawObject == null) {
+                return NOT_DIRECT;
+            }
+            head = arg.prefix.value.rawObject + ":";
+        }
+        ParseableTag value = arg.value;
+        if (value.rawObject != null) {
+            String text = head + value.rawObject;
+            if (action.exact) {
+                return text.equals(action.prefix) ? DIRECT_FIXED : NOT_DIRECT;
+            }
+            if (!text.startsWith(action.prefix)) {
+                return NOT_DIRECT;
+            }
+            action.numberInput = new ElementTag(text.substring(action.prefix.length()));
+            return DIRECT_FIXED;
+        }
+        if (action.exact || value.pieces == null || value.pieces.size() != 2) {
+            return NOT_DIRECT;
+        }
+        TagManager.ParseableTagPiece first = value.pieces.get(0), second = value.pieces.get(1);
+        if (first.isTag || first.isError || !second.isTag || second.isError || !action.prefix.equals(head + first.content)) {
+            return NOT_DIRECT;
+        }
+        return DIRECT_TAG;
+    }
+
+    private static void runMath(ScriptEntry scriptEntry, ScriptQueue queue, CachedAction action) {
+        ElementTag input;
+        if (action.directMath == DIRECT_TAG) {
+            ObjectTag parsed = TagManager.readSingleTagObject(scriptEntry.internal.arguments_to_use[0].value.pieces.get(1), scriptEntry.context);
+            input = parsed instanceof ElementTag element ? element : new ElementTag(parsed.toString());
+        }
+        else {
+            input = action.numberInput;
+        }
+        DefinitionSlots table = scriptEntry.internal.slotTable;
+        ObjectTag current;
+        if (action.path != null) {
+            current = queue.getDefinitionDeep(action.path);
+        }
+        else {
+            refreshSlot(scriptEntry, action);
+            current = action.slot == DefinitionSlots.NO_SLOT ? queue.definitions().getObject(action.plainKey) : queue.definitions().getSlot(table, action.slot, action.plainKey);
+        }
+        ElementTag result = DataAction.exactMath(action.type, current, input);
+        if (result == null) {
+            runSlowMath(scriptEntry, queue, action, input);
+        }
+        else if (action.path != null) {
+            queue.addDefinitionDeep(action.path, result);
+        }
+        else {
+            queue.addDefinitionPlain(table, action.slot, action.plainKey, result);
+        }
+    }
+
+    private static void runSlowMath(ScriptEntry scriptEntry, ScriptQueue queue, CachedAction known, ElementTag input) {
+        DefinitionActionProvider provider = new DefinitionActionProvider();
+        provider.queue = queue;
+        provider.known = known;
+        provider.table = scriptEntry.internal.slotTable;
+        DataAction action = new DataAction();
+        action.provider = provider;
+        action.key = known.key;
+        action.type = known.type;
+        action.inputValue = input;
+        action.execute(scriptEntry.getContext());
+    }
+
+    private static void refreshSlot(ScriptEntry scriptEntry, CachedAction action) {
+        if (action.slot == DefinitionSlots.NO_SLOT) {
+            int size = ScriptQueue.tableSizeFor(scriptEntry);
+            if (action.resolvedAtSize != size) {
+                action.resolvedAtSize = size;
+                action.slot = ScriptQueue.slotFor(scriptEntry, action.plainKey);
+            }
         }
     }
 
@@ -197,6 +306,7 @@ public class DefineCommand extends AbstractCommand implements Holdable {
         public int slot = DefinitionSlots.NO_SLOT;
         public int resolvedAtSize = -1;
         public volatile ElementTag numberInput;
+        public volatile int directMath = NOT_DIRECT;
 
         public CachedAction(String prefix, boolean exact, DataAction parsed) {
             this.prefix = prefix;
@@ -288,11 +398,7 @@ public class DefineCommand extends AbstractCommand implements Holdable {
                 }
             }
             if (known.plainKey != null) {
-                int size = ScriptQueue.tableSizeFor(scriptEntry);
-                if (known.slot == DefinitionSlots.NO_SLOT && known.resolvedAtSize != size) {
-                    known.resolvedAtSize = size;
-                    known.slot = ScriptQueue.slotFor(scriptEntry, known.plainKey);
-                }
+                refreshSlot(scriptEntry, known);
             }
             provider.known = known;
             provider.table = scriptEntry.internal.slotTable;
@@ -304,14 +410,20 @@ public class DefineCommand extends AbstractCommand implements Holdable {
         String actionText = second == -1 ? defName.substring(first + 1) : defName.substring(first + 1, second);
         if (second == -1) {
             if (actionText.equals("++") || actionText.equals("--") || actionText.equals("!") || actionText.equals("<-")) {
-                cached.action = new CachedAction(defName, true, action);
+                cached.action = newAction(scriptEntry, defName, true, action);
             }
         }
         else {
             switch (actionText) {
-                case "->", "<-", "|", "!|", "+", "-", "*", "/" -> cached.action = new CachedAction(defName.substring(0, second + 1), false, action);
+                case "->", "<-", "|", "!|", "+", "-", "*", "/" -> cached.action = newAction(scriptEntry, defName.substring(0, second + 1), false, action);
             }
         }
+        return action;
+    }
+
+    private static CachedAction newAction(ScriptEntry scriptEntry, String prefix, boolean exact, DataAction parsed) {
+        CachedAction action = new CachedAction(prefix, exact, parsed);
+        action.directMath = directMathFor(scriptEntry, action);
         return action;
     }
 

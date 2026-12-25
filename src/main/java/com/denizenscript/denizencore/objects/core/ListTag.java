@@ -18,7 +18,6 @@ import com.denizenscript.denizencore.utilities.debugging.Debuggable;
 import com.denizenscript.denizencore.utilities.text.StringHolder;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -1902,13 +1901,7 @@ public class ListTag implements List<String>, ObjectTag {
         // - narrate <list[1|2|3].sum>
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "sum", (attribute, object) -> {
-            BigDecimal sum = BigDecimal.ZERO;
-            for (String entry : object) {
-                if (ArgumentHelper.matchesDouble(entry)) {
-                    sum = sum.add(new ElementTag(entry).asBigDecimal());
-                }
-            }
-            return new ElementTag(sum);
+            return ElementTag.sumOf(object.objectForms, false);
         });
 
         // <--[tag]
@@ -1921,26 +1914,7 @@ public class ListTag implements List<String>, ObjectTag {
         // - narrate <list[1|2|4|5].average>
         // -->
         tagProcessor.registerStaticTag(ElementTag.class, "average", (attribute, object) -> {
-            if (object.isEmpty()) {
-                return new ElementTag(0);
-            }
-            BigDecimal sum = BigDecimal.ZERO;
-            int count = 0;
-            for (String entry : object) {
-                if (ArgumentHelper.matchesDouble(entry)) {
-                    sum = sum.add(new ElementTag(entry).asBigDecimal());
-                    count++;
-                }
-            }
-            if (count == 0) {
-                return new ElementTag(0);
-            }
-            try {
-                return new ElementTag(sum.divide(new BigDecimal(count), 64, RoundingMode.HALF_UP));
-            }
-            catch (Throwable e) {
-                return new ElementTag(sum.doubleValue() / count);
-            }
+            return ElementTag.sumOf(object.objectForms, true);
         });
 
         // <--[tag]
@@ -2196,9 +2170,9 @@ public class ListTag implements List<String>, ObjectTag {
                     if (obj == null) {
                         continue;
                     }
-                    String str = obj.toString();
-                    if (ArgumentHelper.matchesDouble(str)) {
-                        BigDecimal val = new ElementTag(str).asBigDecimal();
+                    ElementTag number = ElementTag.numericElement(obj);
+                    if (number != null) {
+                        BigDecimal val = number.asBigDecimalRaw();
                         for (int x = 0; x < count; x++) {
                             if (values[x] == null || values[x].compareTo(val) > 0) {
                                 for (int j = count - 1; j > x; j--) {
@@ -2230,9 +2204,9 @@ public class ListTag implements List<String>, ObjectTag {
                 if (obj == null) {
                     continue;
                 }
-                String str = obj.toString();
-                if (ArgumentHelper.matchesDouble(str)) {
-                    BigDecimal val = new ElementTag(str).asBigDecimal();
+                ElementTag number = ElementTag.numericElement(obj);
+                if (number != null) {
+                    BigDecimal val = number.asBigDecimalRaw();
                     if (lowest == null || lowest.compareTo(val) > 0) {
                         lowest = val;
                         lowestObj = actualObj;
@@ -2300,9 +2274,9 @@ public class ListTag implements List<String>, ObjectTag {
                     if (obj == null) {
                         continue;
                     }
-                    String str = obj.toString();
-                    if (ArgumentHelper.matchesDouble(str)) {
-                        BigDecimal val = new ElementTag(str).asBigDecimal();
+                    ElementTag number = ElementTag.numericElement(obj);
+                    if (number != null) {
+                        BigDecimal val = number.asBigDecimalRaw();
                         for (int x = 0; x < count; x++) {
                             if (values[x] == null || values[x].compareTo(val) < 0) {
                                 for (int j = count - 1; j > x; j--) {
@@ -2334,9 +2308,9 @@ public class ListTag implements List<String>, ObjectTag {
                 if (obj == null) {
                     continue;
                 }
-                String str = obj.toString();
-                if (ArgumentHelper.matchesDouble(str)) {
-                    BigDecimal val = new ElementTag(str).asBigDecimal();
+                ElementTag number = ElementTag.numericElement(obj);
+                if (number != null) {
+                    BigDecimal val = number.asBigDecimalRaw();
                     if (highest == null || highest.compareTo(val) < 0) {
                         highest = val;
                         highestObj = actualObj;

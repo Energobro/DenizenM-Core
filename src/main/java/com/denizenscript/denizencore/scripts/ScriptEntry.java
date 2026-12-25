@@ -29,8 +29,9 @@ import com.denizenscript.denizencore.utilities.debugging.Debuggable;
 import com.denizenscript.denizencore.utilities.text.StringHolder;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLongFieldUpdater;
-import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
  * ScriptEntry contain information about a single entry from a dScript. It is used
@@ -156,8 +157,6 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
          */
         public ScriptEntryInternal asyncSourceInternal = null;
 
-        public volatile ScriptEntryInternal spareAsyncCopy = null;
-
         public boolean asyncCopyPinned = false;
 
         public boolean pendingMainThreadRelease = false;
@@ -168,8 +167,30 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
 
         private volatile int extraSpareAsyncCopyCount = 0;
 
-        public ScriptEntryInternal takeSpareAsyncCopy() {
-            ScriptEntryInternal copy = spareAsyncCopy == null ? null : SPARE_ASYNC_COPY.getAndSet(this, null);
+        private static final int SPARE_STRIPES = 8, SPARE_STRIDE = 16;
+
+        private volatile AtomicReferenceArray<ScriptEntryInternal> stripedSpares = null;
+
+        private static final AtomicInteger nextSpareStripe = new AtomicInteger();
+
+        private static final ThreadLocal<Integer> spareStripe = ThreadLocal.withInitial(() -> (nextSpareStripe.getAndIncrement() & (SPARE_STRIPES - 1)) * SPARE_STRIDE + SPARE_STRIDE);
+
+        public static int currentSpareStripe() {
+            return spareStripe.get();
+        }
+
+        private AtomicReferenceArray<ScriptEntryInternal> createStripedSpares() {
+            synchronized (this) {
+                if (stripedSpares == null) {
+                    stripedSpares = new AtomicReferenceArray<>((SPARE_STRIPES + 1) * SPARE_STRIDE);
+                }
+                return stripedSpares;
+            }
+        }
+
+        public ScriptEntryInternal takeSpareAsyncCopy(int stripe) {
+            AtomicReferenceArray<ScriptEntryInternal> stripes = stripedSpares;
+            ScriptEntryInternal copy = stripes == null || stripes.getPlain(stripe) == null ? null : stripes.getAndSet(stripe, null);
             if (copy != null || extraSpareAsyncCopyCount == 0) {
                 return copy;
             }
@@ -185,8 +206,12 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
             }
         }
 
-        public void offerSpareAsyncCopy(ScriptEntryInternal copy) {
-            if (spareAsyncCopy == null && SPARE_ASYNC_COPY.compareAndSet(this, null, copy)) {
+        public void offerSpareAsyncCopy(ScriptEntryInternal copy, int stripe) {
+            AtomicReferenceArray<ScriptEntryInternal> stripes = stripedSpares;
+            if (stripes == null) {
+                stripes = createStripedSpares();
+            }
+            if (stripes.getPlain(stripe) == null && stripes.compareAndSet(stripe, null, copy)) {
                 return;
             }
             synchronized (this) {
@@ -203,7 +228,6 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
 
         public void releaseRunState() {
             releaseArguments(all_arguments, true);
-            releaseArguments(arguments_to_use, true);
             if (argumentIterator != null) {
                 argumentIterator.entry = null;
             }
@@ -211,7 +235,6 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
 
         public void releaseEntryReferences() {
             releaseArguments(all_arguments, false);
-            releaseArguments(arguments_to_use, false);
             if (argumentIterator != null && argumentIterator.entry != null) {
                 argumentIterator.entry = null;
             }
@@ -233,8 +256,6 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
                 }
             }
         }
-
-        public static final AtomicReferenceFieldUpdater<ScriptEntryInternal, ScriptEntryInternal> SPARE_ASYNC_COPY = AtomicReferenceFieldUpdater.newUpdater(ScriptEntryInternal.class, ScriptEntryInternal.class, "spareAsyncCopy");
 
         public void copyLineFieldsFrom(ScriptEntryInternal from) {
             command = from.command;
@@ -265,6 +286,82 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
             waitedMaxNanos = from.waitedMaxNanos;
             asyncBlockRuns = from.asyncBlockRuns;
             waitedRuns = from.waitedRuns;
+        }
+
+        public void refreshLineFieldsFrom(ScriptEntryInternal from) {
+            if (command != from.command) {
+                command = from.command;
+            }
+            if (actualCommand != from.actualCommand) {
+                actualCommand = from.actualCommand;
+            }
+            if (pre_tagged_args != from.pre_tagged_args) {
+                pre_tagged_args = from.pre_tagged_args;
+            }
+            if (bracedSet != from.bracedSet) {
+                bracedSet = from.bracedSet;
+            }
+            if (raw_input_args != from.raw_input_args) {
+                raw_input_args = from.raw_input_args;
+            }
+            if (script != from.script) {
+                script = from.script;
+            }
+            if (yamlSubcontent != from.yamlSubcontent) {
+                yamlSubcontent = from.yamlSubcontent;
+            }
+            if (instant != from.instant) {
+                instant = from.instant;
+            }
+            if (waitfor != from.waitfor) {
+                waitfor = from.waitfor;
+            }
+            if (hasTags != from.hasTags) {
+                hasTags = from.hasTags;
+            }
+            Object processed = from.specialProcessedData;
+            if (specialProcessedData != processed) {
+                specialProcessedData = processed;
+            }
+            if (loopValueHolder != from.loopValueHolder) {
+                loopValueHolder = from.loopValueHolder;
+            }
+            if (loopKeyHolder != from.loopKeyHolder) {
+                loopKeyHolder = from.loopKeyHolder;
+            }
+            if (slotTable != from.slotTable) {
+                slotTable = from.slotTable;
+            }
+            if (originalLine != from.originalLine) {
+                originalLine = from.originalLine;
+            }
+            if (lineNumber != from.lineNumber) {
+                lineNumber = from.lineNumber;
+            }
+            if (brokenArgs != from.brokenArgs) {
+                brokenArgs = from.brokenArgs;
+            }
+            if (argPrefixMap != from.argPrefixMap) {
+                argPrefixMap = from.argPrefixMap;
+            }
+            if (prefixedArgMapper != from.prefixedArgMapper) {
+                prefixedArgMapper = from.prefixedArgMapper;
+            }
+            if (dynamicPrefixArgs != from.dynamicPrefixArgs) {
+                dynamicPrefixArgs = from.dynamicPrefixArgs;
+            }
+            if (dynamicPrefixKeys != from.dynamicPrefixKeys) {
+                dynamicPrefixKeys = from.dynamicPrefixKeys;
+            }
+            if (shouldDebugState != from.shouldDebugState) {
+                shouldDebugState = from.shouldDebugState;
+            }
+            if (shouldDebugBool != from.shouldDebugBool) {
+                shouldDebugBool = from.shouldDebugBool;
+            }
+            if (defObjects != from.defObjects) {
+                defObjects = from.defObjects;
+            }
         }
 
         /**
@@ -419,13 +516,13 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
             return;
         }
         ScriptEntryInternal source = sharedInternal();
-        ScriptEntryInternal copy = source.takeSpareAsyncCopy();
+        ScriptEntryInternal copy = source.takeSpareAsyncCopy(leasingQueue.spareStripe());
         if (copy == null) {
             copy = internal.duplicateForAsync();
             copy.argumentIterator = new ArgumentIterator(this);
         }
         else {
-            copy.copyLineFieldsFrom(source);
+            copy.refreshLineFieldsFrom(source);
             copy.argumentIterator.entry = this;
         }
         copy.asyncOwner = this;
@@ -450,7 +547,6 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
     public final Argument argAtIndex(ScriptEntry.InternalArgument[] argSet, int index) {
         InternalArgument internalArg = argSet[index];
         Argument arg = internalArg.aHArg;
-        arg.scriptEntry = this;
         if (internalArg.shouldParse) {
             TagManager.fillArgumentObjects(internalArg, arg, context);
             if (internalArg.hadColon && arg.prefix == null && arg.object instanceof ElementTag element && element.isRawInput) {
@@ -461,6 +557,7 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
             }
             arg.canBeElement = arg.object instanceof ElementTag;
         }
+        arg.scriptEntry = this;
         return arg;
     }
 
@@ -696,6 +793,22 @@ public class ScriptEntry implements Cloneable, Debuggable, Iterable<Argument> {
                 se.setSendingQueue(intoQueue);
             }
             se.updateContext();
+            se.entryData.scriptEntry = se;
+            return se;
+        }
+        catch (CloneNotSupportedException ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+
+    public ScriptEntry cloneForSection(ScriptEntryData parentData) {
+        try {
+            ScriptEntry se = (ScriptEntry) super.clone();
+            se.inlinedBody = null;
+            se.inlinedBranches = null;
+            se.objects = null;
+            se.entryData = entryData.clone();
+            se.entryData.transferDataFrom(parentData);
             se.entryData.scriptEntry = se;
             return se;
         }

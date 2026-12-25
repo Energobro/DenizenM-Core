@@ -9,6 +9,8 @@ import com.denizenscript.denizencore.utilities.*;
 import com.denizenscript.denizencore.utilities.debugging.Debug;
 
 import java.io.UnsupportedEncodingException;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
@@ -217,8 +219,27 @@ public class ElementTag implements ObjectTag {
         BigDecimal stripped = CoreUtilities.stripDecimal(bdl);
         this.source = stripped;
         this.isPlainText = true;
-        this.numberCache = stripped.scale() == 0 && stripped.precision() + (stripped.signum() < 0 ? 1 : 0) <= 18
+        if (stripped.scale() <= 0) {
+            this.numberCache = numberOf(stripped);
+        }
+    }
+
+    private static Object numberOf(BigDecimal stripped) {
+        return stripped.scale() == 0 && stripped.precision() + (stripped.signum() < 0 ? 1 : 0) <= 18
                 ? (Object) Long.valueOf(stripped.longValue()) : (Object) Double.valueOf(stripped.doubleValue());
+    }
+
+    private boolean isFractionSource() {
+        return source instanceof BigDecimal decimal && decimal.scale() > 0;
+    }
+
+    private ElementTag(BigDecimal stripped, long unscaled, int scale) {
+        this.prefix = "decimal";
+        this.source = stripped;
+        this.isPlainText = true;
+        this.fixedUnscaled = unscaled;
+        this.fixedScale = scale;
+        FIXED_STATE.setRelease(this, (byte) 1);
     }
 
     public ElementTag(double dbl) {
@@ -299,6 +320,17 @@ public class ElementTag implements ObjectTag {
 
     private volatile byte fixedState;
 
+    private static final VarHandle FIXED_STATE;
+
+    static {
+        try {
+            FIXED_STATE = MethodHandles.lookup().findVarHandle(ElementTag.class, "fixedState", byte.class);
+        }
+        catch (ReflectiveOperationException ex) {
+            throw new ExceptionInInitializerError(ex);
+        }
+    }
+
     private boolean resolveFixed() {
         byte state = fixedState;
         if (state != 0) {
@@ -308,22 +340,25 @@ public class ElementTag implements ObjectTag {
         if (src instanceof Long value) {
             fixedUnscaled = value.longValue();
             fixedScale = 0;
-            fixedState = 1;
+            FIXED_STATE.setRelease(this, (byte) 1);
             return true;
         }
         try {
             BigDecimal parsed = parsedDecimal();
             int scale = parsed.scale();
             if (scale >= 0 && scale <= 18) {
-                fixedUnscaled = parsed.unscaledValue().longValueExact();
-                fixedScale = scale;
-                fixedState = 1;
-                return true;
+                BigInteger unscaled = parsed.unscaledValue();
+                if (unscaled.bitLength() < Long.SIZE) {
+                    fixedUnscaled = unscaled.longValue();
+                    fixedScale = scale;
+                    FIXED_STATE.setRelease(this, (byte) 1);
+                    return true;
+                }
             }
         }
         catch (Throwable ex) {
         }
-        fixedState = 2;
+        FIXED_STATE.setRelease(this, (byte) 2);
         return false;
     }
 
@@ -382,7 +417,7 @@ public class ElementTag implements ObjectTag {
         if (scale > 6 && longDigits(unscaled) - 1 - scale < -6) {
             return null;
         }
-        return new ElementTag(BigDecimal.valueOf(unscaled, scale));
+        return new ElementTag(BigDecimal.valueOf(unscaled, scale), unscaled, scale);
     }
 
     private static ElementTag fixedAddSub(ElementTag first, ElementTag second, boolean subtract) {
@@ -441,12 +476,156 @@ public class ElementTag implements ObjectTag {
         return unscaled == 0 ? decimalOf(0) : fixedResult(unscaled, scale);
     }
 
+    private boolean resolvePlainFixed() {
+        return resolveFixed() && !(source instanceof String str && CoreUtilities.contains(str, '%'));
+    }
+
     public static ElementTag fixedSum(ElementTag first, ElementTag second, boolean subtract) {
-        return first.resolveFixed() && second.resolveFixed() ? fixedAddSub(first, second, subtract) : null;
+        return first.resolvePlainFixed() && second.resolvePlainFixed() ? fixedAddSub(first, second, subtract) : null;
     }
 
     public static ElementTag fixedProduct(ElementTag first, ElementTag second) {
-        return first.resolveFixed() && second.resolveFixed() ? fixedMultiply(first, second) : null;
+        return first.resolvePlainFixed() && second.resolvePlainFixed() ? fixedMultiply(first, second) : null;
+    }
+
+    static ElementTag numericElement(ObjectTag object) {
+        if (object instanceof ElementTag element) {
+            return element.isDouble() ? element : null;
+        }
+        String text = String.valueOf(object);
+        return ArgumentHelper.matchesDouble(text) ? new ElementTag(text) : null;
+    }
+
+    static ElementTag sumOf(List<ObjectTag> values, boolean average) {
+        BigDecimal sum = null;
+        long unscaled = 0;
+        int scale = 0, count = 0;
+        for (ObjectTag value : values) {
+            ElementTag element = numericElement(value);
+            if (element == null) {
+                continue;
+            }
+            count++;
+            if (sum == null) {
+                if (element.resolvePlainFixed()) {
+                    int newScale = Math.max(scale, element.fixedScale);
+                    try {
+                        unscaled = Math.addExact(Math.multiplyExact(unscaled, TEN_POWERS[newScale - scale]),
+                                Math.multiplyExact(element.fixedUnscaled, TEN_POWERS[newScale - element.fixedScale]));
+                        scale = newScale;
+                        continue;
+                    }
+                    catch (ArithmeticException ex) {
+                    }
+                }
+                sum = BigDecimal.valueOf(unscaled, scale);
+            }
+            sum = sum.add(element.asBigDecimalRaw());
+        }
+        if (average && count == 0) {
+            return new ElementTag(0);
+        }
+        if (average && (count > 1 || sum != null)) {
+            if (sum == null) {
+                ElementTag result = fixedAverage(unscaled, scale, count);
+                if (result != null) {
+                    return result;
+                }
+                sum = BigDecimal.valueOf(unscaled, scale);
+            }
+            return new ElementTag(sum.divide(new BigDecimal(count), 64, RoundingMode.HALF_UP));
+        }
+        if (sum != null) {
+            return new ElementTag(sum);
+        }
+        ElementTag result = fixedResult(unscaled, scale);
+        return result != null ? result : new ElementTag(BigDecimal.valueOf(unscaled, scale));
+    }
+
+    private static ElementTag fixedAverage(long unscaled, int scale, int count) {
+        long whole = unscaled / count, remainder = unscaled % count;
+        for (int i = 0; remainder != 0; i++) {
+            if (i == 6 || scale == 18 || Math.abs(whole) >= TEN_POWERS[16]) {
+                return null;
+            }
+            remainder *= 10;
+            whole = whole * 10 + remainder / count;
+            remainder %= count;
+            scale++;
+        }
+        return whole == 0 ? decimalOf(0) : fixedResult(whole, scale);
+    }
+
+    private static ElementTag roundToPrecision(ElementTag value, ElementTag precision, RoundingMode mode) {
+        if (value.resolvePlainFixed() && precision.resolvePlainFixed() && value.fixedUnscaled != Long.MIN_VALUE && precision.fixedUnscaled != Long.MIN_VALUE) {
+            int scale = Math.max(value.fixedScale, precision.fixedScale);
+            try {
+                long step = Math.abs(precision.fixedUnscaled);
+                long left = Math.multiplyExact(value.fixedUnscaled, TEN_POWERS[scale - value.fixedScale]);
+                long right = Math.multiplyExact(step, TEN_POWERS[scale - precision.fixedScale]);
+                long quotient = left / right, remainder = left % right;
+                boolean awayFromZero = switch (mode) {
+                    case HALF_UP -> Math.abs(remainder) >= right - Math.abs(remainder);
+                    case CEILING -> remainder > 0;
+                    case FLOOR -> remainder < 0;
+                    default -> throw new IllegalArgumentException(mode.name());
+                };
+                if (awayFromZero) {
+                    quotient += remainder > 0 ? 1 : -1;
+                }
+                long unscaled = Math.multiplyExact(quotient, step);
+                ElementTag result = unscaled == 0 ? decimalOf(0) : fixedResult(unscaled, precision.fixedScale);
+                if (result != null) {
+                    return result;
+                }
+            }
+            catch (ArithmeticException ex) {
+            }
+        }
+        BigDecimal prec = precision.asBigDecimal().abs();
+        return new ElementTag(value.asBigDecimal().divide(prec, 0, mode).multiply(prec));
+    }
+
+    private static final int QUOTIENT_SCALE = 15;
+
+    public static ElementTag fixedQuotient(ElementTag first, ElementTag second) {
+        if (!first.resolvePlainFixed() || !second.resolvePlainFixed() || second.fixedUnscaled == 0 || first.fixedScale > QUOTIENT_SCALE
+                || first.fixedUnscaled == Long.MIN_VALUE || second.fixedUnscaled == Long.MIN_VALUE) {
+            return null;
+        }
+        int digits = QUOTIENT_SCALE - first.fixedScale + second.fixedScale;
+        int step = 18 - longDigits(second.fixedUnscaled);
+        if (digits > 18 || step <= 0) {
+            return null;
+        }
+        boolean negative = (first.fixedUnscaled ^ second.fixedUnscaled) < 0;
+        long dividend = Math.abs(first.fixedUnscaled), divisor = Math.abs(second.fixedUnscaled);
+        long whole = dividend / divisor, remainder = dividend % divisor;
+        if (remainder == 0 && first.fixedScale == second.fixedScale) {
+            return decimalOf(negative ? -whole : whole);
+        }
+        long fraction = 0;
+        for (int left = digits; left > 0; left -= step) {
+            long power = TEN_POWERS[Math.min(step, left)];
+            long scaled = remainder * power;
+            fraction = fraction * power + scaled / divisor;
+            remainder = scaled % divisor;
+        }
+        if (remainder >= divisor - remainder) {
+            fraction++;
+        }
+        long unscaled;
+        try {
+            unscaled = Math.addExact(Math.multiplyExact(whole, TEN_POWERS[digits]), fraction);
+        }
+        catch (ArithmeticException ex) {
+            if (digits != QUOTIENT_SCALE) {
+                return null;
+            }
+            BigDecimal joined = BigDecimal.valueOf(whole).add(BigDecimal.valueOf(fraction, QUOTIENT_SCALE));
+            return new ElementTag(negative ? joined.negate() : joined);
+        }
+        return fixedResult(negative ? -unscaled : unscaled, QUOTIENT_SCALE);
     }
 
     private BigDecimal parsedDecimal() {
@@ -548,6 +727,11 @@ public class ElementTag implements ObjectTag {
         if (cached != null) {
             return cached;
         }
+        if (source instanceof BigDecimal decimal) {
+            Object number = numberOf(decimal);
+            numberCache = number;
+            return number;
+        }
         Object resolved = NOT_NUMERIC;
         try {
             if (isPlainLong(text())) {
@@ -568,7 +752,14 @@ public class ElementTag implements ObjectTag {
 
     /** The element's value as a long, or null when {@link #isPlainLong} does not accept the text. */
     public Long asPlainLong() {
-        return resolveNumber() instanceof Long value ? value : null;
+        Object cached = numberCache;
+        if (cached == null) {
+            if (isFractionSource()) {
+                return null;
+            }
+            cached = resolveNumber();
+        }
+        return cached instanceof Long value ? value : null;
     }
 
     public double asDouble() {
@@ -623,7 +814,14 @@ public class ElementTag implements ObjectTag {
     }
 
     public boolean isDouble() {
-        return resolveNumber() != NOT_NUMERIC;
+        Object cached = numberCache;
+        if (cached == null) {
+            if (isFractionSource()) {
+                return true;
+            }
+            cached = resolveNumber();
+        }
+        return cached != NOT_NUMERIC;
     }
 
     public boolean isFloat() {
@@ -2660,14 +2858,11 @@ public class ElementTag implements ObjectTag {
                 attribute.echoError("Element '" + object + "' or '" + precText + "' is not a valid decimal number!");
                 return null;
             }
-            BigDecimal prec = precText.asBigDecimal();
-            if (prec.signum() == 0) {
+            if (precText.asBigDecimalRaw().signum() == 0) {
                 attribute.echoError("Precision cannot be 0!");
                 return null;
             }
-            prec = prec.abs();
-            BigDecimal result = object.asBigDecimal().divide(prec, 0, RoundingMode.HALF_UP).multiply(prec);
-            return new ElementTag(result);
+            return roundToPrecision(object, precText, RoundingMode.HALF_UP);
         });
 
         // <--[tag]
@@ -2682,14 +2877,11 @@ public class ElementTag implements ObjectTag {
                 attribute.echoError("Element '" + object + "' is not a valid decimal number!");
                 return null;
             }
-            BigDecimal prec = precText.asBigDecimal();
-            if (prec.signum() == 0) {
+            if (precText.asBigDecimalRaw().signum() == 0) {
                 attribute.echoError("Precision cannot be 0!");
                 return null;
             }
-            prec = prec.abs();
-            BigDecimal result = object.asBigDecimal().divide(prec, 0, RoundingMode.FLOOR).multiply(prec);
-            return new ElementTag(result);
+            return roundToPrecision(object, precText, RoundingMode.FLOOR);
         });
 
         // <--[tag]
@@ -2704,14 +2896,11 @@ public class ElementTag implements ObjectTag {
                 attribute.echoError("Element '" + object + "' is not a valid decimal number!");
                 return null;
             }
-            BigDecimal prec = precText.asBigDecimal();
-            if (prec.signum() == 0) {
+            if (precText.asBigDecimalRaw().signum() == 0) {
                 attribute.echoError("Precision cannot be 0!");
                 return null;
             }
-            prec = prec.abs();
-            BigDecimal result = object.asBigDecimal().divide(prec, 0, RoundingMode.CEILING).multiply(prec);
-            return new ElementTag(result);
+            return roundToPrecision(object, precText, RoundingMode.CEILING);
         });
 
         // <--[tag]

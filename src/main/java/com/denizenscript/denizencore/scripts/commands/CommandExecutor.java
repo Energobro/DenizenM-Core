@@ -286,7 +286,9 @@ public class CommandExecutor {
         if (scriptEntry.debugThisLine) {
             debugSingleExecution(scriptEntry);
         }
-        TagManager.recentTagError = false;
+        if (TagManager.recentTagError) {
+            TagManager.recentTagError = false;
+        }
         AbstractCommand command = scriptEntry.internal.actualCommand;
         ScriptQueue queue = scriptEntry.getResidingQueue();
         if (queue.procedural && !command.isProcedural) {
