@@ -704,6 +704,10 @@ public abstract class ScriptEvent implements ContextSource, Cloneable {
     public void cancellationChanged() {
     }
 
+    public boolean ownsFiringThread() {
+        return false;
+    }
+
     public final <TEvent extends ScriptEvent, TType extends ObjectTag> void registerOptionalDetermination(String prefix, Class<TType> inputType, OptionalDeterminationHandler<TEvent, TType> handler) {
         final String errorPrefix = prefix != null ? "Invalid input to '" + prefix + "' determination" : "Invalid determination input";
         eventData.determinations.put(prefix != null ? CoreUtilities.toLowerCase(prefix) : null, (evt, context, objectTag) -> {
@@ -983,6 +987,9 @@ public abstract class ScriptEvent implements ContextSource, Cloneable {
             queue.addEntries(ScriptContainer.cleanDup(getScriptEntryData(), path.set, queue));
             if (!path.fireAfter) {
                 queue.determinationTarget = (prefix, value) -> handleDetermination(path, prefix, value);
+                if (ownsFiringThread()) {
+                    queue.determinationThread = Thread.currentThread();
+                }
             }
             queue.start(true);
             eventData.stats_nanoTimes += System.nanoTime() - queue.startTime;

@@ -85,7 +85,10 @@ public class DetermineCommand extends AbstractCommand {
             queue.determinations = determines;
         }
         determines.addObject(outcomeArg.hasPrefix() ? outcomeArg.getRawElement() : outcomeArg.object);
-        if (queue.determinationTarget != null) {
+        if (queue.determinationTarget != null && queue.determinationThread == Thread.currentThread()) {
+            queue.determinationTarget.applyDetermination(outcomeArg.prefix, outcomeArg.object);
+        }
+        else if (queue.determinationTarget != null) {
             // Determining onto a target (an event, usually) reaches outside the queue, so it has to happen on the main thread.
             // Procedure scripts have no target, which is what makes '<proc[...]>' fully off-thread for an async queue.
             DenizenCore.runOnMainThreadAndWait(() -> queue.determinationTarget.applyDetermination(outcomeArg.prefix, outcomeArg.object));

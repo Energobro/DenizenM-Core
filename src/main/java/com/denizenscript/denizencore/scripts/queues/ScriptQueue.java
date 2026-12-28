@@ -265,6 +265,8 @@ public abstract class ScriptQueue implements Debuggable, DefinitionProvider {
 
     public DeterminationTarget determinationTarget = null;
 
+    public Thread determinationThread = null;
+
     public ScriptQueue replacementQueue = null;
 
     private static final int MAX_LEASED_ASYNC_COPIES = 1024;
