@@ -88,13 +88,14 @@ public class AsyncCommand extends BracedCommand {
     // If both wrote the same name, the block's value wins, as it lands later.
     //
     // Because the block finishes at a time the script has no way to predict, a detached definition is NOT ready on the next line.
-    // Never guess with a 'wait' - use the save argument to check, or don't detach:
+    // Never guess with a 'wait' - use the save argument to check, or don't detach.
+    // Read the result from the block's own queue: it is there as soon as the block is done, while the script's own definitions get it a moment later.
     // <code>
     // - async detached save:bg:
     //     - define result <[input].parse_tag[<[parse_value].to_uppercase>]>
     // # ... other work happens here, in parallel ...
-    // - waituntil rate:1t max:30s <entry[bg].created_queue.state.equals[unknown]>
-    // - narrate "<[result]>"
+    // - waituntil rate:1t max:30s <entry[bg].created_queue.is_valid.not>
+    // - narrate <entry[bg].created_queue.definition[result]>
     // </code>
     //
     // If you have no other work to do in the meantime, plain 'async' (without 'detached') is the right choice - it hands definitions back with no guesswork.
@@ -107,7 +108,7 @@ public class AsyncCommand extends BracedCommand {
     // and there is no need to guess in advance whether a section is heavy enough to be worth marking async.
     //
     // @Tags
-    // <entry[saveName].created_queue> returns the queue the block runs in. Its 'state' tag reads 'running' until the block is done.
+    // <entry[saveName].created_queue> returns the queue the block runs in. Its 'is_valid' tag reads 'true' until the block is done.
     // <queue.is_async> returns whether the current queue runs off-thread (true inside a non-detached block).
     // <util.is_main_thread> returns whether the tag itself is being read on the main thread.
     //
@@ -123,8 +124,8 @@ public class AsyncCommand extends BracedCommand {
     // - async detached save:bg:
     //     - define report <server.flag[stats].parse_tag[<[parse_value].sort_by_value>]>
     // - narrate "Generating your report..."
-    // - waituntil rate:1t max:30s <entry[bg].created_queue.state.equals[unknown]>
-    // - narrate "Done: <[report]>"
+    // - waituntil rate:1t max:30s <entry[bg].created_queue.is_valid.not>
+    // - narrate "Done: <entry[bg].created_queue.definition[report]>"
     // -->
 
     /** Shared between an async block's main entry and the marker entry appended to the end of its sub-queue. */
@@ -302,7 +303,10 @@ public class AsyncCommand extends BracedCommand {
         for (String key : subQueue.trackedDefinitionWrites) {
             // A definition the block removed reads back as null here, which 'putObject' turns into a removal on the outer queue too.
             StringHolder holder = new StringHolder(key);
-            outerQueue.definitions().putObject(holder, subQueue.definitions().getObject(holder));
+            ObjectTag value = subQueue.definitions().getObject(holder);
+            for (ScriptQueue queue = outerQueue; queue != null; queue = queue.replacementQueue) {
+                queue.definitions().putObject(holder, value);
+            }
         }
     }
 
