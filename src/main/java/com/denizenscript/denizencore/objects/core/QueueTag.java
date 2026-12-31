@@ -205,9 +205,11 @@ public class QueueTag implements ObjectTag, Adjustable, FlaggableObject {
         // @returns ElementTag(Boolean)
         // @description
         // Returns true if the queue has not yet stopped.
+        // The queue of a detached <@link command async> block stays valid until its definitions have been applied to the script that started it.
         // -->
         tagProcessor.registerTag(ElementTag.class, "is_valid", (attribute, object) -> {
-            return new ElementTag(object.getQueue().is_started && !object.getQueue().isStopped);
+            ScriptQueue queue = object.getQueue();
+            return new ElementTag((queue.is_started && !queue.isStopped) || queue.trackedDefinitionWrites != null);
         });
 
         // <--[tag]
@@ -254,7 +256,7 @@ public class QueueTag implements ObjectTag, Adjustable, FlaggableObject {
             if ((object.getQueue() instanceof TimedQueue) && ((TimedQueue) object.getQueue()).isPaused()) {
                 state = "paused";
             }
-            else if (object.getQueue().is_started) {
+            else if (object.getQueue().is_started || object.getQueue().trackedDefinitionWrites != null) {
                 state = "running";
             }
             else if (object.getQueue().is_stopping) {

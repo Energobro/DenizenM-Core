@@ -89,7 +89,7 @@ public class AsyncCommand extends BracedCommand {
     //
     // Because the block finishes at a time the script has no way to predict, a detached definition is NOT ready on the next line.
     // Never guess with a 'wait' - use the save argument to check, or don't detach.
-    // Read the result from the block's own queue: it is there as soon as the block is done, while the script's own definitions get it a moment later.
+    // Once the block's queue is no longer valid, the script has its definitions too, and they can also be read from the queue itself.
     // <code>
     // - async detached save:bg:
     //     - define result <[input].parse_tag[<[parse_value].to_uppercase>]>
@@ -308,6 +308,7 @@ public class AsyncCommand extends BracedCommand {
                 queue.definitions().putObject(holder, value);
             }
         }
+        subQueue.trackedDefinitionWrites = null;
     }
 
     /** Applies a finished block's results to the outer queue and releases it. Always runs on the outer queue's own thread. */
